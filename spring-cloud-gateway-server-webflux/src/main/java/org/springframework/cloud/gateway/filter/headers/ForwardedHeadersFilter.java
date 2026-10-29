@@ -75,6 +75,43 @@ public class ForwardedHeadersFilter implements HttpHeadersFilter, Ordered {
 		trustedProxies = TrustedProxies.from(trustedProxiesRegex);
 	}
 
+	/**
+	 * Splits on the delimiter, ignoring delimiters inside quoted-strings (RFC 7239
+	 * section 4), where {@code \} escapes the next character. Tokens are trimmed and
+	 * empty tokens are dropped. An unterminated quote swallows the rest of the input.
+	 */
+	/* for testing */ static String[] splitOutsideQuotes(String value, char delimiter) {
+		List<String> tokens = new ArrayList<>();
+		StringBuilder current = new StringBuilder();
+		boolean quoted = false;
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (quoted && c == '\\' && i + 1 < value.length()) {
+				current.append(c).append(value.charAt(++i));
+				continue;
+			}
+			if (c == '"') {
+				quoted = !quoted;
+			}
+			if (c == delimiter && !quoted) {
+				addToken(tokens, current);
+				current.setLength(0);
+			}
+			else {
+				current.append(c);
+			}
+		}
+		addToken(tokens, current);
+		return tokens.toArray(new String[0]);
+	}
+
+	private static void addToken(List<String> tokens, StringBuilder current) {
+		String token = current.toString().trim();
+		if (!token.isEmpty()) {
+			tokens.add(token);
+		}
+	}
+
 	/* for testing */
 	static List<Forwarded> parse(List<String> values) {
 		ArrayList<Forwarded> forwardeds = new ArrayList<>();
@@ -82,7 +119,7 @@ public class ForwardedHeadersFilter implements HttpHeadersFilter, Ordered {
 			return forwardeds;
 		}
 		for (String value : values) {
-			String[] forwardedValues = StringUtils.tokenizeToStringArray(value, ",");
+			String[] forwardedValues = splitOutsideQuotes(value, ',');
 			for (String forwardedValue : forwardedValues) {
 				Forwarded forwarded = parse(forwardedValue);
 				if (forwarded != null) {
@@ -95,7 +132,7 @@ public class ForwardedHeadersFilter implements HttpHeadersFilter, Ordered {
 
 	/* for testing */
 	static @Nullable Forwarded parse(String value) {
-		String[] pairs = StringUtils.tokenizeToStringArray(value, ";");
+		String[] pairs = splitOutsideQuotes(value, ';');
 
 		LinkedCaseInsensitiveMap<String> result = splitIntoCaseInsensitiveMap(pairs);
 		if (result == null) {
@@ -257,11 +294,40 @@ public class ForwardedHeadersFilter implements HttpHeadersFilter, Ordered {
 			return this;
 		}
 
+		/**
+		 * Quotes the value (RFC 7239 section 4) unless it is a valid RFC 7230 token,
+		 * escaping {@code \} and {@code "} inside the quoted-string. This keeps
+		 * characters such as {@code ;} and {@code ,} (legal in a Host header) from being
+		 * interpreted as Forwarded delimiters.
+		 */
 		private String quoteIfNeeded(String s) {
-			if (s != null && s.contains(":")) { // TODO: broaded quote
-				return "\"" + s + "\"";
+			if (s == null || isToken(s)) {
+				return s;
 			}
-			return s;
+			StringBuilder quoted = new StringBuilder(s.length() + 2).append('"');
+			for (int i = 0; i < s.length(); i++) {
+				char c = s.charAt(i);
+				if (c == '"' || c == '\\') {
+					quoted.append('\\');
+				}
+				quoted.append(c);
+			}
+			return quoted.append('"').toString();
+		}
+
+		private static boolean isToken(String s) {
+			if (s.isEmpty()) {
+				return false;
+			}
+			for (int i = 0; i < s.length(); i++) {
+				char c = s.charAt(i);
+				boolean tchar = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+						|| "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+				if (!tchar) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		public @Nullable String get(String key) {

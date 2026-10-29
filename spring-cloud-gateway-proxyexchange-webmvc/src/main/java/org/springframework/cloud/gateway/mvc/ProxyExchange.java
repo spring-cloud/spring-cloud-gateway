@@ -490,9 +490,38 @@ public class ProxyExchange<T> {
 		headers.set("forwarded", forwarded);
 	}
 
-	private String forwarded(URI uri, String hostHeader) {
+	/**
+	 * Quotes the value (RFC 7239 section 4) unless it only consists of RFC 7230 token
+	 * characters plus {@code :}, {@code [} and {@code ]}, escaping {@code \} and
+	 * {@code "} inside the quoted-string. This keeps characters such as {@code ;} and
+	 * {@code ,} (legal in a Host header) from being interpreted as Forwarded delimiters.
+	 * {@code host:port} and bracketed IPv6 values are intentionally left unquoted, as
+	 * they always have been, because none of those characters is a delimiter.
+	 */
+	/* for testing */ static String quoteIfNeeded(String value) {
+		boolean token = !value.isEmpty();
+		for (int i = 0; i < value.length() && token; i++) {
+			char c = value.charAt(i);
+			token = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+					|| "!#$%&'*+-.^_`|~:[]".indexOf(c) >= 0;
+		}
+		if (token) {
+			return value;
+		}
+		StringBuilder quoted = new StringBuilder(value.length() + 2).append('"');
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c == '"' || c == '\\') {
+				quoted.append('\\');
+			}
+			quoted.append(c);
+		}
+		return quoted.append('"').toString();
+	}
+
+	/* for testing */ static String forwarded(URI uri, String hostHeader) {
 		if (StringUtils.hasText(hostHeader)) {
-			return "host=" + hostHeader;
+			return "host=" + quoteIfNeeded(hostHeader);
 		}
 		if ("http".equals(uri.getScheme())) {
 			return "host=" + uri.getHost();

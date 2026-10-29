@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
@@ -114,6 +116,70 @@ public class ForwardedRequestHeadersFilterTests {
 			.run(context -> {
 				assertThat(context).doesNotHaveBean(ForwardedRequestHeadersFilter.class);
 			});
+	}
+
+	@Test
+	public void splitOutsideQuotesIgnoresQuotedDelimiters() {
+		assertThat(ForwardedRequestHeadersFilter.splitOutsideQuotes("a=1;b=\"x;y,z\";c=3", ';')).containsExactly("a=1",
+				"b=\"x;y,z\"", "c=3");
+		assertThat(ForwardedRequestHeadersFilter.splitOutsideQuotes("for=1.1.1.1, host=\"a,b\" , for=2.2.2.2", ','))
+			.containsExactly("for=1.1.1.1", "host=\"a,b\"", "for=2.2.2.2");
+		// escaped quote does not terminate the quoted-string
+		assertThat(ForwardedRequestHeadersFilter.splitOutsideQuotes("host=\"a\\\";b\";proto=http", ';'))
+			.containsExactly("host=\"a\\\";b\"", "proto=http");
+		// unterminated quote swallows the rest
+		assertThat(ForwardedRequestHeadersFilter.splitOutsideQuotes("host=\"a;for=1.2.3.4", ';'))
+			.containsExactly("host=\"a;for=1.2.3.4");
+		assertThat(ForwardedRequestHeadersFilter.splitOutsideQuotes(" ; ;", ';')).isEmpty();
+	}
+
+	@Test
+	public void parseDoesNotSplitInsideQuotedStrings() {
+		List<Forwarded> forwardeds = ForwardedRequestHeadersFilter
+			.parse(Arrays.asList("for=1.1.1.1;host=\"victim;for=9.9.9.9, for=8.8.8.8\";proto=https, for=2.2.2.2"));
+
+		assertThat(forwardeds).hasSize(2);
+		assertThat(forwardeds.get(0).getValues()).hasSize(3)
+			.containsEntry("for", "1.1.1.1")
+			.containsEntry("host", "\"victim;for=9.9.9.9, for=8.8.8.8\"")
+			.containsEntry("proto", "https");
+		assertThat(forwardeds.get(1).getValues()).hasSize(1).containsEntry("for", "2.2.2.2");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "victim;for=1.2.3.4", "victim;for=1.2.3.4:80", "host=x" })
+	public void hostHeaderCannotInjectForwardedParameters(String hostHeader) {
+		MockHttpServletRequest servletRequest = MockMvcRequestBuilders.get("http://localhost/get")
+			.remoteAddress("10.0.0.1:80")
+			.header(HttpHeaders.HOST, hostHeader)
+			.buildRequest(null);
+		servletRequest.setRemoteHost("10.0.0.1");
+		ServerRequest request = ServerRequest.create(servletRequest, Collections.emptyList());
+		ForwardedRequestHeadersFilter filter = new ForwardedRequestHeadersFilter(".*");
+		HttpHeaders headers = filter.apply(request.headers().asHttpHeaders(), request);
+
+		assertThat(headers.get(FORWARDED_HEADER)).hasSize(1);
+		String value = headers.getFirst(FORWARDED_HEADER);
+		// host is emitted as a single quoted-string
+		assertThat(value).contains("host=\"" + hostHeader + "\"");
+		// outside of quoted-strings there is exactly the one real "for" parameter
+		String unquoted = value.replaceAll("\"(?:[^\"\\\\]|\\\\.)*\"", "\"\"");
+		assertThat(unquoted.split("for=", -1)).hasSize(2);
+		assertThat(unquoted).doesNotContain(",");
+	}
+
+	@Test
+	public void hostValuesAreQuotedOnlyWhenNeededAndEscaped() {
+		assertThat(new Forwarded().put("host", "myhost").toHeaderValue()).isEqualTo("host=myhost");
+		assertThat(new Forwarded().put("host", "my-host.example.com").toHeaderValue())
+			.isEqualTo("host=my-host.example.com");
+		assertThat(new Forwarded().put("host", "example.com:8080").toHeaderValue())
+			.isEqualTo("host=\"example.com:8080\"");
+		assertThat(new Forwarded().put("host", "[::1]").toHeaderValue()).isEqualTo("host=\"[::1]\"");
+		assertThat(new Forwarded().put("host", "a;b,c=d").toHeaderValue()).isEqualTo("host=\"a;b,c=d\"");
+		assertThat(new Forwarded().put("host", "a\"b").toHeaderValue()).isEqualTo("host=\"a\\\"b\"");
+		assertThat(new Forwarded().put("host", "a\\b").toHeaderValue()).isEqualTo("host=\"a\\\\b\"");
+		assertThat(new Forwarded().put("host", "").toHeaderValue()).isEqualTo("host=\"\"");
 	}
 
 	@Test
