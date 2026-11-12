@@ -181,9 +181,12 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.codec.ByteArrayDecoder;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.http.codec.DecoderHttpMessageReader;
+import org.springframework.http.codec.HttpMessageReader;
 import org.springframework.http.codec.ServerCodecConfigurer;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager;
@@ -793,8 +796,22 @@ public class GatewayAutoConfiguration {
 	}
 
 	@Bean
-	public GzipMessageBodyResolver gzipMessageBodyResolver() {
-		return new GzipMessageBodyResolver();
+	public GzipMessageBodyResolver gzipMessageBodyResolver(ServerCodecConfigurer codecConfigurer) {
+		return new GzipMessageBodyResolver(maxInMemorySize(codecConfigurer));
+	}
+
+	/**
+	 * Finds the limit the codecs apply when collecting a body in memory, so that a
+	 * decoded body is bounded by the same limit as the encoded one.
+	 */
+	private static int maxInMemorySize(ServerCodecConfigurer codecConfigurer) {
+		for (HttpMessageReader<?> reader : codecConfigurer.getReaders()) {
+			if (reader instanceof DecoderHttpMessageReader<?> decoderReader
+					&& decoderReader.getDecoder() instanceof ByteArrayDecoder byteArrayDecoder) {
+				return byteArrayDecoder.getMaxInMemorySize();
+			}
+		}
+		return GzipMessageBodyResolver.DEFAULT_MAX_DECODED_SIZE;
 	}
 
 	@Bean
