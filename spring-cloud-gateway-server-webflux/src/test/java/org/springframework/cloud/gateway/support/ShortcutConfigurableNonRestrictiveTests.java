@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +80,11 @@ public class ShortcutConfigurableNonRestrictiveTests {
 
 	@SpringBootConfiguration
 	protected static class TestConfig {
+
+		@Bean
+		public Predicate<String> gatewaySpelBeanAccessPredicate() {
+			return "bar"::equals;
+		}
 
 		@Bean
 		public Integer foo() {
