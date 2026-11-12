@@ -90,7 +90,7 @@ public class JsonToGrpcApplicationTests {
 	}
 
 	@Test
-	public void shouldFail() {
+	public void shouldRejectDescriptorOutsideAllowedDirectory() {
 		// Since GRPC server and GW run in same instance and don't know server port until
 		// test starts,
 		// we need to configure route dynamically using the actuator endpoint.

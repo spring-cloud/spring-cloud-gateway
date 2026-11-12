@@ -17,10 +17,13 @@
 package org.springframework.cloud.gateway.support;
 
 import java.io.IOException;
-import java.net.URLDecoder;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -30,6 +33,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.util.ResourceUtils;
 import org.springframework.util.StringUtils;
+import org.springframework.web.util.UriUtils;
 
 public abstract class PathUtils {
 
@@ -39,29 +43,52 @@ public abstract class PathUtils {
 	}
 
 	/**
-	 * Check whether the given path contains invalid escape sequences.
+	 * Validate a resource location before a resource loader can normalize its path.
+	 * @param location the resource location, including its optional URL scheme
+	 * @return {@code true} if the resource path is invalid
+	 */
+	public static boolean isInvalidResourceLocation(String location) {
+		if (location.startsWith(ResourceUtils.CLASSPATH_URL_PREFIX)) {
+			// Unlike URLs, classpath locations treat '?' and '#' as path characters.
+			String path = location.substring(ResourceUtils.CLASSPATH_URL_PREFIX.length());
+			return isInvalidPath(path) || isInvalidEncodedPath(path);
+		}
+		try {
+			URI uri = ResourceUtils.toURI(StringUtils.replace(location, "\\", "/"));
+			if (ResourceUtils.URL_PROTOCOL_JAR.equals(uri.getScheme())) {
+				uri = ResourceUtils.toURI(uri.getRawSchemeSpecificPart());
+			}
+			String path = (uri.isOpaque() ? uri.getRawSchemeSpecificPart() : uri.getRawPath());
+			if (uri.getScheme() == null) {
+				path = location;
+			}
+			return path == null || isInvalidPath(path) || isInvalidEncodedPath(path);
+		}
+		catch (URISyntaxException ex) {
+			return true;
+		}
+	}
+
+	/**
+	 * Check whether the given path contains invalid escape sequences. Decode up to two
+	 * times and reject remaining escapes to bound the work for nested encodings.
 	 * @param path the path to validate
 	 * @return {@code true} if the path is invalid, {@code false} otherwise
 	 */
 	public static boolean isInvalidEncodedPath(String path) {
-		if (path.contains("%")) {
+		String decodedPath = path;
+		for (int i = 0; i < 2 && decodedPath.contains("%"); i++) {
 			try {
-				// Use URLDecoder (vs UriUtils) to preserve potentially decoded UTF-8
-				// chars
-				String decodedPath = URLDecoder.decode(path, StandardCharsets.UTF_8);
-				if (isInvalidPath(decodedPath)) {
-					return true;
-				}
-				decodedPath = processPath(decodedPath);
+				decodedPath = UriUtils.decode(decodedPath, StandardCharsets.UTF_8);
 				if (isInvalidPath(decodedPath)) {
 					return true;
 				}
 			}
 			catch (IllegalArgumentException ex) {
-				// Should never happen...
+				return true;
 			}
 		}
-		return false;
+		return decodedPath.contains("%");
 	}
 
 	/**
@@ -127,19 +154,19 @@ public abstract class PathUtils {
 	 * Identifies invalid resource paths. By default rejects:
 	 * <ul>
 	 * <li>Paths that contain "WEB-INF" or "META-INF"
-	 * <li>Paths that contain "../" after a call to {@link StringUtils#cleanPath}.
+	 * <li>Paths that contain a parent-directory segment.
 	 * <li>Paths that represent a {@link ResourceUtils#isUrl valid URL} or would represent
 	 * one after the leading slash is removed.
 	 * </ul>
 	 * <p>
-	 * <strong>Note:</strong> this method assumes that leading, duplicate '/' or control
-	 * characters (e.g. white space) have been trimmed so that the path starts predictably
-	 * with a single '/' or does not have one.
+	 * Backslashes, duplicate slashes, and leading slash or control characters are
+	 * normalized before validation.
 	 * @param path the path to validate
 	 * @return {@code true} if the path is invalid, {@code false} otherwise
 	 * @since 3.0.6
 	 */
 	public static boolean isInvalidPath(String path) {
+		path = processPath(path);
 		if (path.contains("WEB-INF") || path.contains("META-INF")) {
 			if (logger.isWarnEnabled()) {
 				logger.warn("Path with \"WEB-INF\" or \"META-INF\": [" + path + "]");
@@ -155,9 +182,9 @@ public abstract class PathUtils {
 				return true;
 			}
 		}
-		if (path.contains("..") && StringUtils.cleanPath(path).contains("../")) {
+		if (path.equals("..") || path.startsWith("../") || path.contains("/../") || path.endsWith("/..")) {
 			if (logger.isWarnEnabled()) {
-				logger.warn("Path contains \"../\" after call to StringUtils#cleanPath: [" + path + "]");
+				logger.warn("Path contains a parent-directory segment: [" + path + "]");
 			}
 			return true;
 		}
@@ -178,6 +205,15 @@ public abstract class PathUtils {
 	 */
 	public static boolean checkResource(Resource resource, Resource location, List<Resource> allowedLocations)
 			throws IOException {
+		if (resource instanceof ClassPathResource classPathResource) {
+			String path = classPathResource.getPath();
+			if (isInvalidPath(path) || isInvalidEncodedPath(path)) {
+				return false;
+			}
+		}
+		else if (isInvalidResourceLocation(resource.getURL().toExternalForm())) {
+			return false;
+		}
 		if (isResourceUnderLocation(resource, location)) {
 			return true;
 		}
@@ -189,9 +225,8 @@ public abstract class PathUtils {
 			}
 		}
 		if (logger.isWarnEnabled()) {
-			logger.warn("Resource path \"" + location.getURI() + "\" was successfully resolved " + "but resource \""
-					+ resource.getURL() + "\" is neither under the " + "current location \"" + location.getURL()
-					+ "\" nor under any of the " + "allowed locations "
+			logger.warn("Resource " + resource + " is neither under the current location " + location
+					+ " nor under any of the allowed locations "
 					+ (allowedLocations != null ? allowedLocations : "[]"));
 		}
 		return false;
@@ -206,15 +241,21 @@ public abstract class PathUtils {
 		String locationPath;
 
 		if (resource instanceof UrlResource) {
-			resourcePath = resource.getURL().toExternalForm();
-			locationPath = StringUtils.cleanPath(location.getURL().toString());
+			URL resourceUrl = resource.getURL();
+			URL locationUrl = location.getURL();
+			if (!resourceUrl.getProtocol().equals(locationUrl.getProtocol())
+					|| !Objects.equals(resourceUrl.getAuthority(), locationUrl.getAuthority())) {
+				return false;
+			}
+			resourcePath = StringUtils.cleanPath(resourceUrl.getPath());
+			locationPath = StringUtils.cleanPath(locationUrl.getPath());
 		}
 		else if (resource instanceof ClassPathResource) {
-			resourcePath = ((ClassPathResource) resource).getPath();
+			resourcePath = StringUtils.cleanPath(((ClassPathResource) resource).getPath());
 			locationPath = StringUtils.cleanPath(((ClassPathResource) location).getPath());
 		}
 		else {
-			resourcePath = resource.getURL().getPath();
+			resourcePath = StringUtils.cleanPath(resource.getURL().getPath());
 			locationPath = StringUtils.cleanPath(location.getURL().getPath());
 		}
 
@@ -225,8 +266,7 @@ public abstract class PathUtils {
 		String encodedLocationPath = locationPath.endsWith("/")
 				? locationPath.substring(0, locationPath.length() - 1) + URLEncoder.encode("/", StandardCharsets.UTF_8)
 				: locationPath;
-		return ((resourcePath.startsWith(locationPath) || resourcePath.startsWith(encodedLocationPath))
-				&& !isInvalidEncodedPath(resourcePath));
+		return resourcePath.startsWith(locationPath) || resourcePath.startsWith(encodedLocationPath);
 	}
 
 }

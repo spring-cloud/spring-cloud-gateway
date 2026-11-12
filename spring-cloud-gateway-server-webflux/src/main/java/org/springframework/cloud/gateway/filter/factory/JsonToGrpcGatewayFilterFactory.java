@@ -179,6 +179,10 @@ public class JsonToGrpcGatewayFilterFactory extends AbstractGatewayFilterFactory
 		List<String> validPrefixes = environment.getProperty(VALID_PROTO_DESCRIPTOR_PREFIXES_KEY, List.class,
 				DEFAULT_VALID_PREFIXES);
 		if (config.getProtoDescriptor() != null) {
+			if (PathUtils.isInvalidResourceLocation(config.getProtoDescriptor())) {
+				throw new IllegalArgumentException(
+						String.format("Invalid proto-descriptor prefix: %s", config.getProtoDescriptor()));
+			}
 			List<Resource> validResources = validPrefixes.stream().map(resourceLoader::getResource).toList();
 			Resource descriptorFile = resourceLoader.getResource(config.getProtoDescriptor());
 			if (validResources.stream().noneMatch(resource -> {
