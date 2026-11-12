@@ -40,6 +40,33 @@ spring:
 
 For some usages of the gateway, properties are adequate, but some production use cases benefit from loading configuration from an external source, such as a database. Future milestone versions will have `RouteDefinitionLocator` implementations based off of Spring Data Repositories, such as Redis, MongoDB, and Cassandra.
 
+[[route-definition-bean-references]]
+== Bean References in Route Definitions
+
+Filter and predicate arguments can refer to Spring beans by using expressions such as `#{@myKeyResolver}`.
+By default, `spring.cloud.gateway.server.webflux.restrictive-property-accessor.enabled` is `true`.
+In this mode, expressions operate on bean names.
+Gateway resolves a direct bean reference after expression evaluation, before normal configuration binding.
+During evaluation, expressions cannot access bean properties, invoke methods, or read bean contents through indexing, selection, projection, or string concatenation.
+Ordinary strings and computed strings are not resolved as bean references.
+
+Setting `spring.cloud.gateway.server.webflux.restrictive-property-accessor.enabled=false` enables read-only property access on explicitly allowed beans.
+To allow access, declare a `Predicate<String>` bean named `gatewaySpelBeanAccessPredicate`:
+
+[source,java]
+----
+@Bean
+Predicate<String> gatewaySpelBeanAccessPredicate() {
+    return beanName -> Set.of("routeSettings", "myKeyResolver").contains(beanName);
+}
+----
+
+The predicate receives the bean name used in the expression, including an alias or the `&` prefix for a factory bean reference.
+Only allow beans whose properties and contents may be exposed through route configuration.
+Without a custom predicate, all bean access in non-restrictive mode is denied.
+Applications that previously used non-restrictive expressions must configure this predicate to continue accessing beans.
+The `environment`, `systemEnvironment`, and `systemProperties` beans, including their aliases, are inaccessible in both modes, regardless of the predicate.
+
 [[routedefinition-metrics]]
 == RouteDefinition Metrics
 

@@ -21,10 +21,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.context.expression.BeanFactoryResolver;
 import org.springframework.core.env.Environment;
 import org.springframework.expression.AccessException;
@@ -41,12 +43,14 @@ import org.springframework.expression.TypeConverter;
 import org.springframework.expression.TypeLocator;
 import org.springframework.expression.TypedValue;
 import org.springframework.expression.common.TemplateParserContext;
+import org.springframework.expression.spel.ast.BeanReference;
+import org.springframework.expression.spel.standard.SpelExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
-import org.springframework.expression.spel.support.ReflectivePropertyAccessor;
 import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.lang.Nullable;
 import org.springframework.util.Assert;
 
+import static org.springframework.context.ConfigurableApplicationContext.ENVIRONMENT_BEAN_NAME;
 import static org.springframework.context.ConfigurableApplicationContext.SYSTEM_ENVIRONMENT_BEAN_NAME;
 import static org.springframework.context.ConfigurableApplicationContext.SYSTEM_PROPERTIES_BEAN_NAME;
 
@@ -54,6 +58,11 @@ import static org.springframework.context.ConfigurableApplicationContext.SYSTEM_
  * @author Spencer Gibb
  */
 public interface ShortcutConfigurable {
+
+	/**
+	 * Name of the predicate controlling bean access in non-restrictive expressions.
+	 */
+	String BEAN_ACCESS_PREDICATE_NAME = "gatewaySpelBeanAccessPredicate";
 
 	static String normalizeKey(String key, int entryIdx, ShortcutConfigurable argHints, Map<String, String> args) {
 		// RoutePredicateFactory has name hints and this has a fake key name
@@ -76,6 +85,11 @@ public interface ShortcutConfigurable {
 			GatewayEvaluationContext context = new GatewayEvaluationContext(beanFactory);
 			Expression expression = parser.parseExpression(entryValue, new TemplateParserContext());
 			value = expression.getValue(context);
+			if (context.restrictive && expression instanceof SpelExpression spelExpression
+					&& spelExpression.getAST() instanceof BeanReference) {
+				// Resolve direct bean references only after expression evaluation.
+				value = beanFactory.getBean((String) value);
+			}
 		}
 		else {
 			value = entryValue;
@@ -182,17 +196,45 @@ public interface ShortcutConfigurable {
 
 	class GatewayBeanFactoryResolver extends BeanFactoryResolver {
 
+		private final BeanFactory beanFactory;
+
+		private final boolean restrictive;
+
+		private final Predicate<String> beanAccessPredicate;
+
 		public GatewayBeanFactoryResolver(BeanFactory beanFactory) {
+			this(beanFactory, true, beanName -> false);
+		}
+
+		GatewayBeanFactoryResolver(BeanFactory beanFactory, boolean restrictive,
+				Predicate<String> beanAccessPredicate) {
 			super(beanFactory);
+			this.beanFactory = beanFactory;
+			this.restrictive = restrictive;
+			this.beanAccessPredicate = beanAccessPredicate;
 		}
 
 		@Override
 		public Object resolve(EvaluationContext context, String beanName) throws AccessException {
-			if (SYSTEM_ENVIRONMENT_BEAN_NAME.equals(beanName) || SYSTEM_PROPERTIES_BEAN_NAME.equals(beanName)) {
-				throw new AccessException(beanName
-						+ " is not accessible when spring.cloud.gateway.restrictive-property-accessor.enabled=true");
+			checkBeanName(beanName);
+			for (String alias : this.beanFactory.getAliases(beanName)) {
+				checkBeanName(alias);
+			}
+			if (this.restrictive) {
+				return beanName;
+			}
+			if (!this.beanAccessPredicate.test(beanName)) {
+				throw new AccessException("Bean '" + beanName + "' is not allowed by " + BEAN_ACCESS_PREDICATE_NAME);
 			}
 			return super.resolve(context, beanName);
+		}
+
+		private void checkBeanName(String beanName) throws AccessException {
+			String name = BeanFactoryUtils.transformedBeanName(beanName);
+			if (ENVIRONMENT_BEAN_NAME.equals(name) || SYSTEM_ENVIRONMENT_BEAN_NAME.equals(name)
+					|| SYSTEM_PROPERTIES_BEAN_NAME.equals(name)) {
+				throw new AccessException("Bean '" + beanName + "' is not accessible in Gateway expressions");
+			}
 		}
 
 	}
@@ -203,20 +245,26 @@ public interface ShortcutConfigurable {
 
 		private final SimpleEvaluationContext delegate;
 
+		private final boolean restrictive;
+
 		public GatewayEvaluationContext(BeanFactory beanFactory) {
-			this.beanFactoryResolver = new ShortcutConfigurable.GatewayBeanFactoryResolver(beanFactory);
 			Environment env = beanFactory.getBean(Environment.class);
-			boolean restrictive = env.getProperty(
+			this.restrictive = env.getProperty(
 					"spring.cloud.gateway.server.webflux.restrictive-property-accessor.enabled", Boolean.class, true);
+			this.beanFactoryResolver = new GatewayBeanFactoryResolver(beanFactory, this.restrictive,
+					this.restrictive ? beanName -> false : getBeanAccessPredicate(beanFactory));
 			if (restrictive) {
-				delegate = SimpleEvaluationContext.forPropertyAccessors(new RestrictivePropertyAccessor())
-					.withMethodResolvers((context, targetObject, name, argumentTypes) -> null)
-					.withAssignmentDisabled()
-					.build();
+				delegate = SimpleEvaluationContext.forPropertyAccessors().withAssignmentDisabled().build();
 			}
 			else {
 				delegate = SimpleEvaluationContext.forReadOnlyDataBinding().build();
 			}
+		}
+
+		@SuppressWarnings("unchecked")
+		private static Predicate<String> getBeanAccessPredicate(BeanFactory beanFactory) {
+			return beanFactory.containsBean(BEAN_ACCESS_PREDICATE_NAME)
+					? beanFactory.getBean(BEAN_ACCESS_PREDICATE_NAME, Predicate.class) : beanName -> false;
 		}
 
 		@Override
@@ -289,15 +337,6 @@ public interface ShortcutConfigurable {
 		@Override
 		public boolean isAssignmentEnabled() {
 			return delegate.isAssignmentEnabled();
-		}
-
-	}
-
-	class RestrictivePropertyAccessor extends ReflectivePropertyAccessor {
-
-		@Override
-		public boolean canRead(EvaluationContext context, Object target, String name) {
-			return false;
 		}
 
 	}

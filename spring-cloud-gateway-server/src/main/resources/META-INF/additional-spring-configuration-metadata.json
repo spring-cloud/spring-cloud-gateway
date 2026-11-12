@@ -416,7 +416,7 @@
     {
       "name": "spring.cloud.gateway.server.webflux.restrictive-property-accessor.enabled",
       "type": "java.lang.Boolean",
-      "description": "Restricts method and property access in SpEL.",
+      "description": "Restricts bean access during SpEL evaluation to bean names. When false, bean access requires a gatewaySpelBeanAccessPredicate bean.",
       "defaultValue": "true"
     },
     {
@@ -2226,7 +2226,7 @@
     {
       "name": "spring.cloud.gateway.restrictive-property-accessor.enabled",
       "type": "java.lang.Boolean",
-      "description": "Restricts method and property access in SpEL.",
+      "description": "Restricts bean access during SpEL evaluation to bean names. When false, bean access requires a gatewaySpelBeanAccessPredicate bean.",
       "defaultValue": "true",
       "deprecated": true,
       "deprecation": {
