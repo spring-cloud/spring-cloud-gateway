@@ -24,6 +24,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
@@ -39,6 +40,7 @@ import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.http.codec.multipart.Part;
@@ -66,6 +68,8 @@ public class HttpBinCompatibleController {
 	private static final String HEADER_REQ_VARY = "X-Request-Vary";
 
 	private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+	private final AtomicInteger sessionCounter = new AtomicInteger();
 
 	@GetMapping("/")
 	public String home() {
@@ -215,6 +219,14 @@ public class HttpBinCompatibleController {
 		byte[] gzippedResponse = bos.toByteArray();
 		DataBuffer wrap = dataBufferFactory.wrap(gzippedResponse);
 		return response.writeWith(Flux.just(wrap));
+	}
+
+	@GetMapping(path = "/set-cookie", produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Map<String, Object>> setCookie() {
+		String session = "sess-" + sessionCounter.incrementAndGet();
+		return ResponseEntity.ok()
+			.header(HttpHeaders.SET_COOKIE, ResponseCookie.from("SESSION", session).build().toString())
+			.body(Map.of("session", session));
 	}
 
 	@GetMapping("/vary-on-header/**")

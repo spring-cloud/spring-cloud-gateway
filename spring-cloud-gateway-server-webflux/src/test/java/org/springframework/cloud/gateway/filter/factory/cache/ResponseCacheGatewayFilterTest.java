@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.http.server.reactive.MockServerHttpResponse;
 
@@ -113,6 +114,26 @@ class ResponseCacheGatewayFilterTest {
 	void responseWithForbiddenDirectiveAmongOthersShouldNotBeCacheable(String cacheControl) {
 		var response = new MockServerHttpResponse();
 		response.getHeaders().add(HttpHeaders.CACHE_CONTROL, cacheControl);
+		response.setStatusCode(HttpStatus.OK);
+
+		assertThat(cacheManagerToTest.isResponseCacheable(response)).isFalse();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { HttpHeaders.SET_COOKIE, "set-cookie", "SET-COOKIE" })
+	void responseWithSetCookieShouldNotBeCacheable(String headerName) {
+		var response = new MockServerHttpResponse();
+		response.getHeaders().add(HttpHeaders.CACHE_CONTROL, "public, max-age=60");
+		response.getHeaders().add(headerName, "SESSION=sess-1; Path=/; HttpOnly");
+		response.setStatusCode(HttpStatus.OK);
+
+		assertThat(cacheManagerToTest.isResponseCacheable(response)).isFalse();
+	}
+
+	@Test
+	void responseWithCookieAddedToResponseShouldNotBeCacheable() {
+		var response = new MockServerHttpResponse();
+		response.addCookie(ResponseCookie.from("SESSION", "sess-1").build());
 		response.setStatusCode(HttpStatus.OK);
 
 		assertThat(cacheManagerToTest.isResponseCacheable(response)).isFalse();

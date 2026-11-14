@@ -187,7 +187,8 @@ public class ResponseCacheManager {
 	}
 
 	boolean isResponseCacheable(ServerHttpResponse response) {
-		return isStatusCodeToCache(response) && isCacheControlAllowed(response) && !isVaryWildcard(response);
+		return isStatusCodeToCache(response) && isCacheControlAllowed(response) && !isVaryWildcard(response)
+				&& !isSettingCookies(response);
 	}
 
 	boolean isNoCacheRequestWithoutUpdate(ServerHttpRequest request) {
@@ -207,6 +208,15 @@ public class ResponseCacheManager {
 		List<String> varyValues = headers.getOrEmpty(HttpHeaders.VARY);
 
 		return varyValues.stream().anyMatch(VARY_WILDCARD::equals);
+	}
+
+	/**
+	 * A cached response is replayed to every client that resolves to the same key, so a
+	 * response that sets a cookie must not be cached: the cookie, typically a session or
+	 * CSRF token, would be handed to other clients.
+	 */
+	private boolean isSettingCookies(ServerHttpResponse response) {
+		return !response.getHeaders().getOrEmpty(HttpHeaders.SET_COOKIE).isEmpty() || !response.getCookies().isEmpty();
 	}
 
 	private boolean isCacheControlAllowed(HttpMessage request) {
