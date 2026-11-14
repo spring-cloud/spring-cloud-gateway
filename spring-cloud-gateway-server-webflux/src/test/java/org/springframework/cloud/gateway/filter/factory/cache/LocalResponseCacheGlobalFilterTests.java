@@ -35,6 +35,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /**
  * @author Ignacio Lozano
  * @author Marta Medio
@@ -160,6 +162,30 @@ public class LocalResponseCacheGlobalFilterTests {
 				.expectBody()
 				.jsonPath("$.headers." + CUSTOM_HEADER)
 				.isEqualTo("1");
+		}
+
+		@Test
+		void shouldNotGlobalCacheResponseWhenResponseSetsCookie() {
+			String uri = "/" + UUID.randomUUID() + "/global-cache/set-cookie";
+
+			String firstCookie = testClient.get()
+				.uri(uri)
+				.header("Host", "www.localresponsecache.org")
+				.exchange()
+				.returnResult(String.class)
+				.getResponseHeaders()
+				.getFirst(HttpHeaders.SET_COOKIE);
+
+			String secondCookie = testClient.get()
+				.uri(uri)
+				.header("Host", "www.localresponsecache.org")
+				.exchange()
+				.returnResult(String.class)
+				.getResponseHeaders()
+				.getFirst(HttpHeaders.SET_COOKIE);
+
+			assertThat(firstCookie).startsWith("SESSION=sess-");
+			assertThat(secondCookie).startsWith("SESSION=sess-").isNotEqualTo(firstCookie);
 		}
 
 		@Test

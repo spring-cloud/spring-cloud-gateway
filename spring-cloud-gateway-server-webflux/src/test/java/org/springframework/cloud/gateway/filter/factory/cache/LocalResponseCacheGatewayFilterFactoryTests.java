@@ -366,6 +366,31 @@ public class LocalResponseCacheGatewayFilterFactoryTests extends BaseWebClientTe
 				.isEqualTo("2");
 		}
 
+		@Test
+		void shouldNotCacheResponseWhenResponseSetsCookie() {
+			String uri = "/" + UUID.randomUUID() + "/cache/set-cookie";
+
+			String firstCookie = testClient.get()
+				.uri(uri)
+				.header("Host", "www.localresponsecache.org")
+				.exchange()
+				.returnResult(String.class)
+				.getResponseHeaders()
+				.getFirst(HttpHeaders.SET_COOKIE);
+
+			String secondCookie = testClient.get()
+				.uri(uri)
+				.header("Host", "www.localresponsecache.org")
+				.exchange()
+				.returnResult(String.class)
+				.getResponseHeaders()
+				.getFirst(HttpHeaders.SET_COOKIE);
+
+			// each anonymous client must get its own cookie, not the first one replayed
+			assertThat(firstCookie).startsWith("SESSION=sess-");
+			assertThat(secondCookie).startsWith("SESSION=sess-").isNotEqualTo(firstCookie);
+		}
+
 		@RetryingTest(3)
 		void shouldNotReturnPragmaHeaderInNonCachedAndCachedResponses() {
 			shouldNotReturnHeader(HttpHeaders.PRAGMA);
