@@ -90,6 +90,27 @@ public class AsyncPredicateTest {
 		truePredicate.assertTested();
 	}
 
+	@Test
+	public void compositionAccessorsReturnOperands() {
+		TestAsyncPredicate<Object> left = new TestAsyncPredicate<>(o -> true);
+		TestAsyncPredicate<Object> right = new TestAsyncPredicate<>(o -> false);
+		Predicate<Object> delegate = o -> true;
+
+		AsyncPredicate.AndAsyncPredicate<Object> and = new AsyncPredicate.AndAsyncPredicate<>(left, right);
+		AsyncPredicate.OrAsyncPredicate<Object> or = new AsyncPredicate.OrAsyncPredicate<>(left, right);
+		AsyncPredicate.NegateAsyncPredicate<Object> negate = new AsyncPredicate.NegateAsyncPredicate<>(left);
+		AsyncPredicate.DefaultAsyncPredicate<Object> async = new AsyncPredicate.DefaultAsyncPredicate<>(delegate);
+
+		assertThat(and.getLeft()).isSameAs(left);
+		assertThat(and.getRight()).isSameAs(right);
+		assertThat(or.getLeft()).isSameAs(left);
+		assertThat(or.getRight()).isSameAs(right);
+		assertThat(negate.getPredicate()).isSameAs(left);
+		assertThat(async.getDelegate()).isSameAs(delegate);
+		left.assertUntested();
+		right.assertUntested();
+	}
+
 	/**
 	 * An AsyncPredicate decorator that records if the apply method was called.
 	 */

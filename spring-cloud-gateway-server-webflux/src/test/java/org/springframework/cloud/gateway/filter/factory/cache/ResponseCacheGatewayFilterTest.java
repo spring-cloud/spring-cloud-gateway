@@ -107,9 +107,9 @@ class ResponseCacheGatewayFilterTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "private, no-store", "no-cache, no-store, max-age=0, must-revalidate",
-			"max-age=60, private", "public,private", "PRIVATE", "No-Store", "  max-age=60 ,  no-store  ",
-			"private=\"Set-Cookie\"" })
+	@ValueSource(
+			strings = { "private, no-store", "no-cache, no-store, max-age=0, must-revalidate", "max-age=60, private",
+					"public,private", "PRIVATE", "No-Store", "  max-age=60 ,  no-store  ", "private=\"Set-Cookie\"" })
 	void responseWithForbiddenDirectiveAmongOthersShouldNotBeCacheable(String cacheControl) {
 		var response = new MockServerHttpResponse();
 		response.getHeaders().add(HttpHeaders.CACHE_CONTROL, cacheControl);

@@ -142,6 +142,7 @@ import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.cloud.gateway.filter.ratelimit.PrincipalNameKeyResolver;
 import org.springframework.cloud.gateway.filter.ratelimit.RateLimiter;
 import org.springframework.cloud.gateway.handler.FilteringWebHandler;
+import org.springframework.cloud.gateway.handler.IndexedRoutePredicateHandlerMapping;
 import org.springframework.cloud.gateway.handler.RoutePredicateHandlerMapping;
 import org.springframework.cloud.gateway.handler.predicate.AfterRoutePredicateFactory;
 import org.springframework.cloud.gateway.handler.predicate.BeforeRoutePredicateFactory;
@@ -308,9 +309,10 @@ public class GatewayAutoConfiguration {
 	@ConditionalOnMissingBean
 	public RoutePredicateHandlerMapping routePredicateHandlerMapping(FilteringWebHandler webHandler,
 			RouteLocator routeLocator, GlobalCorsProperties globalCorsProperties, Environment environment,
-			ObjectProvider<ApiVersionStrategy> apiVersionStrategy) {
-		RoutePredicateHandlerMapping handlerMapping = new RoutePredicateHandlerMapping(webHandler, routeLocator,
-				globalCorsProperties, environment);
+			ObjectProvider<ApiVersionStrategy> apiVersionStrategy, GatewayProperties gatewayProperties) {
+		RoutePredicateHandlerMapping handlerMapping = gatewayProperties.isRouteIndexEnabled()
+				? new IndexedRoutePredicateHandlerMapping(webHandler, routeLocator, globalCorsProperties, environment)
+				: new RoutePredicateHandlerMapping(webHandler, routeLocator, globalCorsProperties, environment);
 		apiVersionStrategy.ifAvailable(handlerMapping::setApiVersionStrategy);
 		return handlerMapping;
 	}

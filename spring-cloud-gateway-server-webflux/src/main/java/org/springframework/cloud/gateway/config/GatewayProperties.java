@@ -74,6 +74,13 @@ public class GatewayProperties {
 	private boolean routeFilterCacheEnabled = false;
 
 	/**
+	 * Enables the route index: routes are grouped by the literal first path segment their
+	 * Path predicate requires, and a request evaluates only the routes that can match its
+	 * first segment. Route selection is the same as without the index. Defaults to false.
+	 */
+	private boolean routeIndexEnabled = false;
+
+	/**
 	 * Regular expression defining proxies that are trusted when they appear in a
 	 * Forwarded or X-Forwarded header.
 	 */
@@ -85,6 +92,14 @@ public class GatewayProperties {
 
 	public void setRouteFilterCacheEnabled(boolean routeFilterCacheEnabled) {
 		this.routeFilterCacheEnabled = routeFilterCacheEnabled;
+	}
+
+	public boolean isRouteIndexEnabled() {
+		return routeIndexEnabled;
+	}
+
+	public void setRouteIndexEnabled(boolean routeIndexEnabled) {
+		this.routeIndexEnabled = routeIndexEnabled;
 	}
 
 	public List<RouteDefinition> getRoutes() {
@@ -137,6 +152,7 @@ public class GatewayProperties {
 			.append("streamingMediaTypes", streamingMediaTypes)
 			.append("failOnRouteDefinitionError", failOnRouteDefinitionError)
 			.append("routeFilterCacheEnabled", routeFilterCacheEnabled)
+			.append("routeIndexEnabled", routeIndexEnabled)
 			.append("trustedProxies", trustedProxies)
 			.toString();
 

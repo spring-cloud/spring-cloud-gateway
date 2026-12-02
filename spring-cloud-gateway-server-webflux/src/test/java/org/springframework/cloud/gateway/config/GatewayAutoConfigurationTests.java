@@ -18,7 +18,10 @@ package org.springframework.cloud.gateway.config;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.TrustManagerFactory;
@@ -26,7 +29,11 @@ import javax.net.ssl.TrustManagerFactory;
 import io.netty.channel.ChannelOption;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.http.client.HttpClientConfig;
@@ -36,6 +43,9 @@ import reactor.netty.resources.ConnectionProvider;
 import reactor.netty.tcp.SslProvider;
 import reactor.netty.transport.ProxyProvider;
 
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.TypeReference;
+import org.springframework.aot.test.generate.TestGenerationContext;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
@@ -50,13 +60,17 @@ import org.springframework.boot.security.autoconfigure.web.reactive.ReactiveWebS
 import org.springframework.boot.security.oauth2.client.autoconfigure.reactive.ReactiveOAuth2ClientAutoConfiguration;
 import org.springframework.boot.ssl.DefaultSslBundleRegistry;
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.boot.test.context.assertj.AssertableReactiveWebApplicationContext;
 import org.springframework.boot.test.context.runner.ReactiveWebApplicationContextRunner;
+import org.springframework.boot.test.util.TestPropertyValues;
+import org.springframework.boot.web.context.reactive.GenericReactiveWebApplicationContext;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.boot.webflux.autoconfigure.WebFluxAutoConfiguration;
 import org.springframework.cloud.gateway.actuate.GatewayControllerEndpoint;
 import org.springframework.cloud.gateway.actuate.GatewayLegacyControllerEndpoint;
 import org.springframework.cloud.gateway.config.GatewayAutoConfigurationTests.CustomHttpClientFactory.CustomSslConfigurer;
 import org.springframework.cloud.gateway.config.HttpClientProperties.Pool.LeasingStrategy;
+import org.springframework.cloud.gateway.filter.cors.CorsGatewayFilterApplicationListener;
 import org.springframework.cloud.gateway.filter.factory.TokenRelayGatewayFilterFactory;
 import org.springframework.cloud.gateway.filter.headers.ForwardedHeadersFilter;
 import org.springframework.cloud.gateway.filter.headers.GRPCRequestHeadersFilter;
@@ -64,22 +78,43 @@ import org.springframework.cloud.gateway.filter.headers.GRPCResponseHeadersFilte
 import org.springframework.cloud.gateway.filter.headers.RemoveForwardedHeadersFilter;
 import org.springframework.cloud.gateway.filter.headers.RemoveXForwardedHeadersFilter;
 import org.springframework.cloud.gateway.filter.headers.XForwardedHeadersFilter;
+import org.springframework.cloud.gateway.handler.FilteringWebHandler;
+import org.springframework.cloud.gateway.handler.IndexedRoutePredicateHandlerMapping;
+import org.springframework.cloud.gateway.handler.RoutePredicateHandlerMapping;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.route.builder.GatewayFilterSpec;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
+import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.aot.ApplicationContextAotGenerator;
+import org.springframework.context.support.AbstractApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.env.Environment;
+import org.springframework.core.test.tools.CompileWithForkedClassLoader;
+import org.springframework.core.test.tools.TestCompiler;
+import org.springframework.javapoet.ClassName;
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.filter.reactive.HiddenHttpMethodFilter;
 import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
 import org.springframework.web.reactive.socket.server.upgrade.ReactorNettyRequestUpgradeStrategy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.aot.hint.predicate.RuntimeHintsPredicates.reflection;
 
 public class GatewayAutoConfigurationTests {
+
+	private static final String ROUTE_INDEX_ENABLED = "spring.cloud.gateway.server.webflux.route-index-enabled";
+
+	/**
+	 * Values of the route index property that leave the index disabled; {@code null}
+	 * means the property is absent.
+	 */
+	private static final String[] DEFAULT_OFF_VALUES = { null, "false", "FALSE", "False", " false" };
 
 	@Test
 	public void noHiddenHttpMethodFilter() {
@@ -375,6 +410,161 @@ public class GatewayAutoConfigurationTests {
 			});
 	}
 
+	@Test
+	public void routeIndexDisabledByDefault() {
+		gatewayContextRunner().run(GatewayAutoConfigurationTests::assertLinearRoutePredicateHandlerMapping);
+	}
+
+	@Test
+	public void routeIndexDisabledWhenPropertyFalse() {
+		gatewayContextRunner().withPropertyValues(ROUTE_INDEX_ENABLED + "=false")
+			.run(GatewayAutoConfigurationTests::assertLinearRoutePredicateHandlerMapping);
+	}
+
+	@Test
+	public void routeIndexEnabledWhenPropertyTrue() {
+		gatewayContextRunner().withPropertyValues(ROUTE_INDEX_ENABLED + "=true").run(context -> {
+			assertThat(context).hasSingleBean(RoutePredicateHandlerMapping.class);
+			RoutePredicateHandlerMapping mapping = context.getBean(RoutePredicateHandlerMapping.class);
+			assertThat(mapping).isExactlyInstanceOf(IndexedRoutePredicateHandlerMapping.class);
+			// registered by ApplicationListenerDetector from the bean instance
+			assertIsApplicationListener((AbstractApplicationContext) context.getSourceApplicationContext(), mapping);
+		});
+	}
+
+	@Test
+	public void routeIndexEnabledCorsListenerUsesIndexedMapping() {
+		gatewayContextRunner().withPropertyValues(ROUTE_INDEX_ENABLED + "=true").run(context -> {
+			assertThat(context).hasSingleBean(CorsGatewayFilterApplicationListener.class);
+			RoutePredicateHandlerMapping mapping = context.getBean(RoutePredicateHandlerMapping.class);
+			CorsGatewayFilterApplicationListener corsListener = context
+				.getBean(CorsGatewayFilterApplicationListener.class);
+			assertThat(ReflectionTestUtils.getField(corsListener, "routePredicateHandlerMapping")).isSameAs(mapping)
+				.isInstanceOf(IndexedRoutePredicateHandlerMapping.class);
+		});
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = { "false", "true" })
+	public void userDefinedRoutePredicateHandlerMappingWins(String routeIndexEnabled) {
+		ReactiveWebApplicationContextRunner contextRunner = gatewayContextRunner()
+			.withUserConfiguration(CustomRoutePredicateHandlerMappingConfig.class);
+		if (routeIndexEnabled != null) {
+			contextRunner = contextRunner.withPropertyValues(ROUTE_INDEX_ENABLED + "=" + routeIndexEnabled);
+		}
+		contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(RoutePredicateHandlerMapping.class);
+			assertThat(context.getBean(RoutePredicateHandlerMapping.class))
+				.isSameAs(context.getBean("customRoutePredicateHandlerMapping"))
+				.isExactlyInstanceOf(CustomRoutePredicateHandlerMapping.class);
+		});
+	}
+
+	@Test
+	@CompileWithForkedClassLoader
+	public void routeIndexEnabledWorksWithAotWithoutReflectionHints() {
+		gatewayContextRunner().withPropertyValues(ROUTE_INDEX_ENABLED + "=true").prepare(context -> {
+			TestGenerationContext generationContext = new TestGenerationContext(GatewayAutoConfigurationTests.class);
+			ClassName initializerClassName = new ApplicationContextAotGenerator().processAheadOfTime(
+					(GenericApplicationContext) context.getSourceApplicationContext(), generationContext);
+			generationContext.writeGeneratedContent();
+
+			RuntimeHints hints = generationContext.getRuntimeHints();
+			assertThat(reflection().onType(IndexedRoutePredicateHandlerMapping.class)).rejects(hints);
+			assertThat(reflection().onType(TypeReference.of("org.springframework.cloud.gateway.handler.RouteIndex")))
+				.rejects(hints);
+
+			TestCompiler.forSystem().with(generationContext).compile(compiled -> {
+				try (GenericReactiveWebApplicationContext aotContext = new GenericReactiveWebApplicationContext()) {
+					TestPropertyValues.of(ROUTE_INDEX_ENABLED + "=true").applyTo(aotContext);
+					@SuppressWarnings("unchecked")
+					ApplicationContextInitializer<GenericApplicationContext> initializer = compiled
+						.getInstance(ApplicationContextInitializer.class, initializerClassName.toString());
+					initializer.initialize(aotContext);
+					aotContext.refresh();
+					RoutePredicateHandlerMapping mapping = aotContext.getBean(RoutePredicateHandlerMapping.class);
+					assertThat(mapping).isExactlyInstanceOf(IndexedRoutePredicateHandlerMapping.class);
+					assertIsApplicationListener(aotContext, mapping);
+				}
+			});
+		});
+	}
+
+	// Property 5: default-off identity
+
+	@Test
+	@DisplayName("Feature: route-index, Property 5: Default-off identity")
+	public void defaultOffIdentity() {
+		long seed = System.nanoTime();
+		Random random = new Random(seed);
+		ReactiveWebApplicationContextRunner contextRunner = gatewayContextRunner();
+		for (int iteration = 0; iteration < 100; iteration++) {
+			List<String> properties = defaultOffProperties(random);
+			String description = "seed=" + seed + ", iteration=" + iteration + ", properties=" + properties;
+			contextRunner.withPropertyValues(properties.toArray(String[]::new)).run(context -> {
+				assertThat(context).as(description).hasNotFailed();
+				assertThat(context).as(description).hasSingleBean(RoutePredicateHandlerMapping.class);
+				RoutePredicateHandlerMapping mapping = context.getBean(RoutePredicateHandlerMapping.class);
+				assertThat(mapping.getClass()).as(description).isSameAs(RoutePredicateHandlerMapping.class);
+				assertThat(context.getBean(GatewayProperties.class).isRouteIndexEnabled()).as(description).isFalse();
+			});
+		}
+	}
+
+	/**
+	 * Generates properties that leave the route index disabled: the route index property
+	 * absent or a {@code false} spelling, combined with unrelated gateway properties that
+	 * keep the context startable.
+	 */
+	private static List<String> defaultOffProperties(Random random) {
+		String prefix = GatewayProperties.PREFIX;
+		List<String> properties = new ArrayList<>();
+		String routeIndexEnabled = DEFAULT_OFF_VALUES[random.nextInt(DEFAULT_OFF_VALUES.length)];
+		if (routeIndexEnabled != null) {
+			properties.add(ROUTE_INDEX_ENABLED + "=" + routeIndexEnabled);
+		}
+		if (random.nextBoolean()) {
+			properties.add(prefix + ".route-filter-cache-enabled=" + random.nextBoolean());
+		}
+		if (random.nextBoolean()) {
+			properties.add(prefix + ".handler-mapping.order=" + (random.nextInt(21) - 10));
+		}
+		if (random.nextBoolean()) {
+			properties.add(prefix + ".fail-on-route-definition-error=" + random.nextBoolean());
+		}
+		int routeCount = random.nextInt(4);
+		for (int i = 0; i < routeCount; i++) {
+			properties.add(prefix + ".routes[" + i + "].id=route" + i);
+			properties.add(prefix + ".routes[" + i + "].uri=https://example.org");
+			properties.add(prefix + ".routes[" + i + "].predicates[0]=Path=/x" + i + "/**");
+		}
+		Collections.shuffle(properties, random);
+		return properties;
+	}
+
+	/**
+	 * Returns a runner with the auto-configurations needed to create the gateway's
+	 * {@link RoutePredicateHandlerMapping}.
+	 * @return the context runner
+	 */
+	static ReactiveWebApplicationContextRunner gatewayContextRunner() {
+		return new ReactiveWebApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(WebFluxAutoConfiguration.class, MetricsAutoConfiguration.class,
+					SimpleMetricsExportAutoConfiguration.class, GatewayAutoConfiguration.class,
+					ServerPropertiesConfig.class));
+	}
+
+	private static void assertLinearRoutePredicateHandlerMapping(AssertableReactiveWebApplicationContext context) {
+		assertThat(context).hasSingleBean(RoutePredicateHandlerMapping.class);
+		assertThat(context.getBean(RoutePredicateHandlerMapping.class))
+			.isExactlyInstanceOf(RoutePredicateHandlerMapping.class);
+	}
+
+	private static void assertIsApplicationListener(AbstractApplicationContext context, Object bean) {
+		assertThat(context.getApplicationListeners()).anySatisfy(listener -> assertThat(listener).isSameAs(bean));
+	}
+
 	@Configuration
 	@EnableConfigurationProperties(ServerProperties.class)
 	@AutoConfigureBefore(GatewayAutoConfiguration.class)
@@ -537,6 +727,26 @@ public class GatewayAutoConfigurationTests {
 		@Bean
 		ReactiveOAuth2AuthorizedClientManager myReactiveOAuth2AuthorizedClientManager() {
 			return authorizeRequest -> null;
+		}
+
+	}
+
+	@Configuration
+	protected static class CustomRoutePredicateHandlerMappingConfig {
+
+		@Bean
+		RoutePredicateHandlerMapping customRoutePredicateHandlerMapping(FilteringWebHandler webHandler,
+				RouteLocator routeLocator, GlobalCorsProperties globalCorsProperties, Environment environment) {
+			return new CustomRoutePredicateHandlerMapping(webHandler, routeLocator, globalCorsProperties, environment);
+		}
+
+	}
+
+	protected static class CustomRoutePredicateHandlerMapping extends RoutePredicateHandlerMapping {
+
+		CustomRoutePredicateHandlerMapping(FilteringWebHandler webHandler, RouteLocator routeLocator,
+				GlobalCorsProperties globalCorsProperties, Environment environment) {
+			super(webHandler, routeLocator, globalCorsProperties, environment);
 		}
 
 	}

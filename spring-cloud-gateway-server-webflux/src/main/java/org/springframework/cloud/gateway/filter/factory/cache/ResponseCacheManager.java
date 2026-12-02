@@ -221,8 +221,8 @@ public class ResponseCacheManager {
 	 * names are case insensitive and can have an argument, either a token or a
 	 * quoted-string (e.g. {@code private="Set-Cookie"}). A quoted-string can contain
 	 * commas and backslash-escaped characters, so commas inside quotes do not separate
-	 * directives. An unterminated quoted-string is malformed and is treated as
-	 * forbidden, so the message is not cached.
+	 * directives. An unterminated quoted-string is malformed and is treated as forbidden,
+	 * so the message is not cached.
 	 */
 	private static boolean hasForbiddenDirective(String cacheControl) {
 		boolean inQuotes = false;

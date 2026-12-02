@@ -18,11 +18,14 @@ package org.springframework.cloud.gateway.handler.predicate;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.webflux.autoconfigure.WebFluxProperties;
 import org.springframework.core.style.ToStringCreator;
@@ -85,7 +88,9 @@ public class PathRoutePredicateFactory extends AbstractRoutePredicateFactory<Pat
 	@Override
 	public Predicate<ServerWebExchange> apply(Config config) {
 		final ArrayList<PathPattern> pathPatterns = new ArrayList<>();
+		final Set<String> requiredFirstPathSegments;
 		synchronized (this.pathPatternParser) {
+			final List<String> pathPatternStrs = new ArrayList<>();
 			// FIXME: 5.0.0 setMatchOptionalTrailingSeparator missing
 			// pathPatternParser.setMatchOptionalTrailingSeparator(config.isMatchTrailingSlash());
 			config.getPatterns().forEach(pattern -> {
@@ -100,55 +105,125 @@ public class PathRoutePredicateFactory extends AbstractRoutePredicateFactory<Pat
 				}
 				PathPattern pathPattern = this.pathPatternParser.parse(pathPatternStr);
 				pathPatterns.add(pathPattern);
+				pathPatternStrs.add(pathPatternStr);
 			});
+			requiredFirstPathSegments = computeRequiredFirstPathSegments(this.pathPatternParser, pathPatternStrs);
 		}
-		return new GatewayPredicate() {
-			@Override
-			public boolean test(ServerWebExchange exchange) {
-				PathContainer path = (PathContainer) exchange.getAttributes()
-					.computeIfAbsent(GATEWAY_PREDICATE_PATH_CONTAINER_ATTR,
-							s -> parsePath(exchange.getRequest().getURI().getRawPath()));
+		return new PathGatewayPredicate(pathPatterns, config, requiredFirstPathSegments);
+	}
 
-				PathPattern match = null;
-				for (int i = 0; i < pathPatterns.size(); i++) {
-					PathPattern pathPattern = pathPatterns.get(i);
-					if (pathPattern.matches(path)) {
-						match = pathPattern;
-						break;
-					}
-				}
+	/**
+	 * Computes the literal first path segments that a request must have to match any of
+	 * the given patterns. Returns an empty set (no constraint) if the parser is not
+	 * case-sensitive, does not use {@link PathContainer.Options#HTTP_PATH}, or if any
+	 * pattern has no literal first segment.
+	 */
+	private static Set<String> computeRequiredFirstPathSegments(PathPatternParser parser,
+			List<String> pathPatternStrs) {
+		if (!parser.isCaseSensitive() || parser.getPathOptions() != PathContainer.Options.HTTP_PATH) {
+			return Set.of();
+		}
+		Set<String> segments = new HashSet<>();
+		for (String pathPatternStr : pathPatternStrs) {
+			String segment = literalFirstSegment(pathPatternStr);
+			if (segment == null) {
+				return Set.of();
+			}
+			segments.add(segment);
+		}
+		return Set.copyOf(segments);
+	}
 
-				if (match != null) {
-					traceMatch("Pattern", match.getPatternString(), path, true);
-					PathMatchInfo pathMatchInfo = match.matchAndExtract(path);
-					if (pathMatchInfo != null) {
-						putUriTemplateVariables(exchange, pathMatchInfo.getUriVariables());
-					}
-					exchange.getAttributes().put(GATEWAY_PREDICATE_MATCHED_PATH_ATTR, match.getPatternString());
-					String routeId = (String) exchange.getAttributes().get(GATEWAY_PREDICATE_ROUTE_ATTR);
-					if (routeId != null) {
-						// populated in RoutePredicateHandlerMapping
-						exchange.getAttributes().put(GATEWAY_PREDICATE_MATCHED_PATH_ROUTE_ID_ATTR, routeId);
-					}
-					return true;
-				}
-				else {
-					traceMatch("Pattern", config.getPatterns(), path, false);
-					return false;
+	/**
+	 * Returns the first segment of the pattern if it is a non-empty literal, otherwise
+	 * {@code null}.
+	 */
+	private static @Nullable String literalFirstSegment(String pathPatternStr) {
+		if (!pathPatternStr.startsWith("/")) {
+			return null;
+		}
+		int end = pathPatternStr.indexOf('/', 1);
+		String segment = (end == -1) ? pathPatternStr.substring(1) : pathPatternStr.substring(1, end);
+		if (segment.isEmpty()) {
+			return null;
+		}
+		for (int i = 0; i < segment.length(); i++) {
+			switch (segment.charAt(i)) {
+				case '*', '?', '{', '}', '\\', '%', ';':
+					return null;
+				default:
+					break;
+			}
+		}
+		return segment;
+	}
+
+	private static final class PathGatewayPredicate implements GatewayPredicate, FirstPathSegmentConstraint {
+
+		private final List<PathPattern> pathPatterns;
+
+		private final Config config;
+
+		private final Set<String> requiredFirstPathSegments;
+
+		private PathGatewayPredicate(List<PathPattern> pathPatterns, Config config,
+				Set<String> requiredFirstPathSegments) {
+			this.pathPatterns = pathPatterns;
+			this.config = config;
+			this.requiredFirstPathSegments = requiredFirstPathSegments;
+		}
+
+		@Override
+		public boolean test(ServerWebExchange exchange) {
+			PathContainer path = (PathContainer) exchange.getAttributes()
+				.computeIfAbsent(GATEWAY_PREDICATE_PATH_CONTAINER_ATTR,
+						s -> parsePath(exchange.getRequest().getURI().getRawPath()));
+
+			PathPattern match = null;
+			for (int i = 0; i < pathPatterns.size(); i++) {
+				PathPattern pathPattern = pathPatterns.get(i);
+				if (pathPattern.matches(path)) {
+					match = pathPattern;
+					break;
 				}
 			}
 
-			@Override
-			public Object getConfig() {
-				return config;
+			if (match != null) {
+				traceMatch("Pattern", match.getPatternString(), path, true);
+				PathMatchInfo pathMatchInfo = match.matchAndExtract(path);
+				if (pathMatchInfo != null) {
+					putUriTemplateVariables(exchange, pathMatchInfo.getUriVariables());
+				}
+				exchange.getAttributes().put(GATEWAY_PREDICATE_MATCHED_PATH_ATTR, match.getPatternString());
+				String routeId = (String) exchange.getAttributes().get(GATEWAY_PREDICATE_ROUTE_ATTR);
+				if (routeId != null) {
+					// populated in RoutePredicateHandlerMapping
+					exchange.getAttributes().put(GATEWAY_PREDICATE_MATCHED_PATH_ROUTE_ID_ATTR, routeId);
+				}
+				return true;
 			}
+			else {
+				traceMatch("Pattern", config.getPatterns(), path, false);
+				return false;
+			}
+		}
 
-			@Override
-			public String toString() {
-				return String.format("Paths: %s, match trailing slash: %b", config.getPatterns(),
-						config.isMatchTrailingSlash());
-			}
-		};
+		@Override
+		public Set<String> getRequiredFirstPathSegments() {
+			return requiredFirstPathSegments;
+		}
+
+		@Override
+		public Object getConfig() {
+			return config;
+		}
+
+		@Override
+		public String toString() {
+			return String.format("Paths: %s, match trailing slash: %b", config.getPatterns(),
+					config.isMatchTrailingSlash());
+		}
+
 	}
 
 	public static class Config {

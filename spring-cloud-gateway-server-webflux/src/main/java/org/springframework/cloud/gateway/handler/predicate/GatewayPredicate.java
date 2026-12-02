@@ -65,6 +65,10 @@ public interface GatewayPredicate extends Predicate<ServerWebExchange>, HasConfi
 			this.delegate = delegate;
 		}
 
+		public Predicate<? super ServerWebExchange> getDelegate() {
+			return this.delegate;
+		}
+
 		@Override
 		public boolean test(ServerWebExchange exchange) {
 			return this.delegate.test(exchange);
@@ -91,6 +95,10 @@ public interface GatewayPredicate extends Predicate<ServerWebExchange>, HasConfi
 		public NegateGatewayPredicate(GatewayPredicate predicate) {
 			Objects.requireNonNull(predicate, "predicate GatewayPredicate must not be null");
 			this.predicate = predicate;
+		}
+
+		public GatewayPredicate getPredicate() {
+			return this.predicate;
 		}
 
 		@Override
@@ -123,6 +131,14 @@ public interface GatewayPredicate extends Predicate<ServerWebExchange>, HasConfi
 			this.right = right;
 		}
 
+		public GatewayPredicate getLeft() {
+			return this.left;
+		}
+
+		public GatewayPredicate getRight() {
+			return this.right;
+		}
+
 		@Override
 		public boolean test(ServerWebExchange t) {
 			return (this.left.test(t) && this.right.test(t));
@@ -152,6 +168,14 @@ public interface GatewayPredicate extends Predicate<ServerWebExchange>, HasConfi
 			Objects.requireNonNull(right, "Right GatewayPredicate must not be null");
 			this.left = left;
 			this.right = right;
+		}
+
+		public GatewayPredicate getLeft() {
+			return this.left;
+		}
+
+		public GatewayPredicate getRight() {
+			return this.right;
 		}
 
 		@Override

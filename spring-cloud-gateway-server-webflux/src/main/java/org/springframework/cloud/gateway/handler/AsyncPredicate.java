@@ -65,6 +65,14 @@ public interface AsyncPredicate<T> extends Function<T, Publisher<Boolean>>, HasC
 			this.delegate = delegate;
 		}
 
+		/**
+		 * Returns the synchronous predicate this async predicate delegates to.
+		 * @return the delegate predicate
+		 */
+		public Predicate<T> getDelegate() {
+			return this.delegate;
+		}
+
 		@Override
 		public Publisher<Boolean> apply(T t) {
 			return Mono.just(delegate.test(t));
@@ -93,6 +101,14 @@ public interface AsyncPredicate<T> extends Function<T, Publisher<Boolean>>, HasC
 			this.predicate = predicate;
 		}
 
+		/**
+		 * Returns the predicate whose result is negated.
+		 * @return the negated predicate
+		 */
+		public AsyncPredicate<? super T> getPredicate() {
+			return this.predicate;
+		}
+
 		@Override
 		public Publisher<Boolean> apply(T t) {
 			return Mono.from(predicate.apply(t)).map(b -> !b);
@@ -116,6 +132,22 @@ public interface AsyncPredicate<T> extends Function<T, Publisher<Boolean>>, HasC
 			Objects.requireNonNull(right, "Right AsyncPredicate must not be null");
 			this.left = left;
 			this.right = right;
+		}
+
+		/**
+		 * Returns the left operand, evaluated first.
+		 * @return the left predicate
+		 */
+		public AsyncPredicate<? super T> getLeft() {
+			return this.left;
+		}
+
+		/**
+		 * Returns the right operand, evaluated only if the left operand is true.
+		 * @return the right predicate
+		 */
+		public AsyncPredicate<? super T> getRight() {
+			return this.right;
 		}
 
 		@Override
@@ -147,6 +179,22 @@ public interface AsyncPredicate<T> extends Function<T, Publisher<Boolean>>, HasC
 			Objects.requireNonNull(right, "Right AsyncPredicate must not be null");
 			this.left = left;
 			this.right = right;
+		}
+
+		/**
+		 * Returns the left operand, evaluated first.
+		 * @return the left predicate
+		 */
+		public AsyncPredicate<? super T> getLeft() {
+			return this.left;
+		}
+
+		/**
+		 * Returns the right operand, evaluated only if the left operand is false.
+		 * @return the right predicate
+		 */
+		public AsyncPredicate<? super T> getRight() {
+			return this.right;
 		}
 
 		@Override

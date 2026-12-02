@@ -19,6 +19,7 @@ package org.springframework.cloud.gateway.handler;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.cloud.gateway.config.GatewayProperties;
@@ -128,8 +129,23 @@ public class RoutePredicateHandlerMapping extends AbstractHandlerMapping {
 		return out.toString();
 	}
 
+	/**
+	 * Routes to evaluate, in order, for the given exchange. {@link #lookupRoute} applies
+	 * each route's predicate to the returned routes and selects the first match.
+	 * <p>
+	 * The default implementation returns all routes of the {@link RouteLocator}.
+	 * Subclasses may return a subset, provided it contains every route that can match the
+	 * exchange, in the same relative order as {@link RouteLocator#getRoutes()}.
+	 * @param exchange current exchange
+	 * @return the candidate routes for the exchange
+	 * @since 5.x
+	 */
+	protected Flux<Route> getCandidateRoutes(ServerWebExchange exchange) {
+		return this.routeLocator.getRoutes();
+	}
+
 	protected Mono<Route> lookupRoute(ServerWebExchange exchange) {
-		return this.routeLocator.getRoutes().filterWhen(route -> {
+		return getCandidateRoutes(exchange).filterWhen(route -> {
 			// add the current route we are testing
 			exchange.getAttributes().put(GATEWAY_PREDICATE_ROUTE_ATTR, route.getId());
 			try {

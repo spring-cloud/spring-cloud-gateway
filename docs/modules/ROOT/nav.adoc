@@ -54,6 +54,7 @@
 ** xref:spring-cloud-gateway-server-webflux/spring-security.adoc[]
 ** xref:spring-cloud-gateway-server-webflux/http-client.adoc[]
 ** xref:spring-cloud-gateway-server-webflux/configuration.adoc[]
+** xref:spring-cloud-gateway-server-webflux/route-index.adoc[]
 ** xref:spring-cloud-gateway-server-webflux/route-metadata-configuration.adoc[]
 ** xref:spring-cloud-gateway-server-webflux/http-timeouts-configuration.adoc[]
 ** xref:spring-cloud-gateway-server-webflux/fluent-java-routes-api.adoc[]

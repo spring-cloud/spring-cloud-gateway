@@ -1,0 +1,423 @@
+[[route-index]]
+= Route Index
+
+By default, the gateway finds the route for a request by evaluating the route predicates in order until one matches.
+The lookup cost grows with the position of the matching route, and a request that matches no route (for example, a scanner or a typo in a path) evaluates every route.
+
+The route index is an opt-in alternative for large route tables.
+When the routes are loaded or refreshed, the gateway groups them by the literal first path segment that their `Path` predicate requires.
+For a request, the gateway evaluates only the routes registered for the request's first path segment, plus the routes that the index cannot classify, in the original route order.
+
+The index does not bypass predicates.
+It skips only routes whose predicate cannot be true for the request, and it evaluates the remaining routes exactly as the default lookup does (same order, same predicate code, same error handling and logging).
+The selected route is therefore the same as without the index.
+The predicates of skipped routes do not run, so their side effects do not happen.
+See <<route-index-behavior-differences>>.
+
+[[route-index-enabling]]
+== Enabling the Route Index
+
+The route index is disabled by default.
+To enable it, set `spring.cloud.gateway.server.webflux.route-index-enabled` to `true`:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          route-index-enabled: true
+----
+
+.application.properties
+[source,properties]
+----
+spring.cloud.gateway.server.webflux.route-index-enabled=true
+----
+
+With the property set to `true`, the gateway registers an `IndexedRoutePredicateHandlerMapping`, a subclass of `RoutePredicateHandlerMapping`, as its route handler mapping.
+It keeps the handler-mapping order, CORS configuration, management-port handling and API versioning support of `RoutePredicateHandlerMapping`.
+No change to the route definitions is needed: routes defined in YAML or properties, with the Java DSL, in a `RouteDefinitionRepository` or by the `DiscoveryClient` route definition locator are indexed when their predicates follow the rules in <<route-index-classification>>.
+
+NOTE: If your application defines its own `RoutePredicateHandlerMapping` bean, the gateway keeps that bean and the property has no effect.
+To use the index with a custom mapping, extend `IndexedRoutePredicateHandlerMapping`.
+
+[[route-index-when-to-enable]]
+== When to Enable the Route Index
+
+The index helps when all of the following are true:
+
+* The gateway has hundreds of routes or more.
+* Most routes use a `Path` predicate whose patterns start with a literal segment, such as `+/orders/{id}+`.
+* The first path segments are diverse, for example one per service or API family.
+
+In that case, a request evaluates roughly the routes of its own first path segment instead of all routes, and a request whose first path segment no route declares evaluates only the unconstrained routes.
+Routes created by the `DiscoveryClient` route definition locator with the default `+/serviceId/**+` pattern get one key per service.
+
+After enabling the index, check the classification in the log (see <<route-index-checking-the-classification>>).
+If most routes are unconstrained, or if the largest candidate list is close to the total number of routes, the index brings little benefit.
+See <<route-index-no-benefit>> for the common reasons.
+
+[[route-index-classification]]
+== How Routes Are Classified
+
+Each route is classified when the index is built:
+
+* A *constrained* route has a predicate that can be true only when the request's first path segment is in a known set of values, its *keys*.
+For example, a route with `+Path=/orders/{id},/order-history/**+` has the keys `orders` and `order-history`.
+* An *unconstrained* route is any other route.
+It is evaluated for every request.
+
+For each key, the index stores a *candidate list*: the constrained routes that declare the key plus all unconstrained routes, in the original route order.
+For a request, the gateway reads the first segment of the request path, takes the candidate list for that value, and evaluates the candidates in order.
+A first segment that no route declares, and the root path `/`, select only the unconstrained routes.
+
+The first path segment of the request is decoded before it is compared with the keys.
+For example, `/%6Frders/1` has the first segment `orders`, and `/orders;v=1/1` also has the first segment `orders` because matrix parameters are not part of the compared value.
+This is the same value that the `Path` predicate matches against.
+
+[[route-index-path-predicates]]
+=== Path Predicates
+
+A `Path` predicate is constrained when every one of its patterns, after the `spring.webflux.base-path` is prepended, starts with `/` followed by a literal segment.
+Its keys are the literal first segments of its patterns.
+A segment is literal when it is not empty and contains none of the characters `+*+`, `?`, `+{+`, `+}+`, `\`, `%` and `;`.
+If any pattern of the predicate has no literal first segment, the whole predicate is unconstrained.
+
+The following table shows some patterns and the resulting keys:
+
+|===
+| Patterns | Keys
+
+| `+/orders/{id}+`
+| `orders`
+
+| `+/orders/**+`, `+/order-history/**+`
+| `orders`, `order-history`
+
+| `+/orders/**+`, `+/{service}/**+`
+| none (unconstrained)
+
+| `+/**+`, `/`
+| none (unconstrained)
+
+| `+/{service}/legacy/**+`, `+/{segment:[a-z]+}/x+`
+| none (unconstrained)
+
+| `+/a*/x+`, `+//api+`, `+/api%20x/**+`, `+/api;v=1/**+`
+| none (unconstrained)
+|===
+
+A `Path` predicate is also unconstrained when the `PathPatternParser` of `PathRoutePredicateFactory` (set through `setPathPatternParser`) is not case-sensitive or uses path options other than `PathContainer.Options.HTTP_PATH`.
+
+[[route-index-combined-predicates]]
+=== Combined Predicates
+
+Routes usually combine several predicates.
+The predicates listed for a route in YAML or properties are combined with AND, and the Java DSL combines them with `and()`, `or()` and `negate()`.
+The index classifies a combination as follows:
+
+* AND: constrained if at least one operand is constrained.
+The keys are those of the first constrained operand in evaluation order.
+For example, `+Path=/orders/**+` combined with `Method=POST` has the key `orders`.
+* OR: constrained only if both operands are constrained.
+The keys are the union of the operand keys.
+* NOT: always unconstrained.
+* Other predicates, such as `Host`, `Method`, `Header` or custom predicates, are unconstrained by themselves.
+A custom predicate can declare keys by implementing `FirstPathSegmentConstraint` (see <<route-index-first-path-segment-constraint>>).
+
+[[route-index-example]]
+=== Example
+
+Consider the following routes, in this order:
+
+|===
+| Route | Predicates | Keys
+
+| `orders-post`
+| `+Path=/orders/{id}+`, `Method=POST`
+| `orders`
+
+| `tenant`
+| `+Host={t}.example.com+`
+| none (unconstrained)
+
+| `users`
+| `+Path=/users/**+`
+| `users`
+
+| `svc`
+| `+Path=/{service}/legacy/**+`
+| none (unconstrained)
+
+| `orders`
+| `+Path=/orders/**,/order-history/**+`
+| `orders`, `order-history`
+|===
+
+The index evaluates the following candidates:
+
+|===
+| First path segment of the request | Routes evaluated, in order
+
+| `orders`
+| `orders-post`, `tenant`, `svc`, `orders`
+
+| `order-history`
+| `tenant`, `svc`, `orders`
+
+| `users`
+| `tenant`, `users`, `svc`
+
+| any other value, or the root path `/`
+| `tenant`, `svc`
+|===
+
+[[route-index-checking-the-classification]]
+== Checking the Classification
+
+Each time an index is built, `IndexedRoutePredicateHandlerMapping` logs a line at `INFO` level, with the logger category `org.springframework.cloud.gateway.handler.IndexedRoutePredicateHandlerMapping`.
+For the routes of the <<route-index-example,example>>, the line is:
+
+[source]
+----
+Route index built: routes=5, constrained=3, unconstrained=2, keys=3, maxCandidates=4
+----
+
+The values are:
+
+* `routes`: the total number of routes.
+* `constrained`: the number of routes that have keys.
+* `unconstrained`: the number of routes evaluated for every request.
+* `keys`: the number of distinct keys.
+* `maxCandidates`: the size of the largest candidate list, that is, the largest number of routes a request can evaluate.
+
+If the index cannot be built, for example because loading the routes fails, the gateway logs the following line at `WARN` level, with the cause, and evaluates all routes until the next successful build:
+
+[source]
+----
+Route index not built, using linear route lookup
+----
+
+[[route-index-behavior-differences]]
+== Behavior Differences
+
+With the index enabled, the selected route is the same as without it.
+The difference is that the predicates of skipped routes are not evaluated, so anything those predicates do besides returning `true` or `false` does not happen:
+
+* *URI template variables*: a predicate that runs before a failing predicate of the same route can still put variables into the exchange.
+For example, `Host` puts the variables of its pattern when the host matches, even if a later `Path` of the same route does not match.
+If that route is skipped, those variables are missing.
+See the example below.
+* *Request body caching*: a skipped route with a `ReadBody` predicate does not read and cache the request body.
+* *Logging, metrics and other side effects* of custom predicates on skipped routes do not happen.
+* *Errors*: exceptions thrown by predicates of skipped routes are not logged (`Error applying predicate for route: <id>`), and error signals from their asynchronous predicates are not emitted.
+A request for which the default lookup ends with such an error can, with the index, be matched by a later route or end without a matching route.
+* *`GATEWAY_PREDICATE_ROUTE_ATTR`*: this exchange attribute holds the id of the route being evaluated, so it takes fewer intermediate values.
+It is removed after the lookup in both cases.
+
+Errors and side effects of the routes that are evaluated are the same as without the index.
+
+[[route-index-uri-variables-example]]
+=== Example: URI Variables from a Skipped Route
+
+Consider the following routes:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+          - id: a
+            uri: https://billing.example.org
+            predicates:
+            - Host={tenant}.example.com
+            - Path=/billing/**
+          - id: b
+            uri: https://orders.example.org
+            predicates:
+            - Path=/orders/{id}
+----
+
+For the request `+GET http://acme.example.com/orders/1+`, both lookups select route `b`, but the URI template variables differ:
+
+* Without the index, the gateway evaluates route `a` first.
+Its `Host` predicate matches and puts `tenant=acme` into the exchange, then its `Path` predicate does not match.
+Route `b` matches and adds `id=1`.
+The URI template variables are `+{tenant=acme, id=1}+`.
+* With the index, route `a` has the key `billing` and is skipped for the first segment `orders`.
+Route `b` matches.
+The URI template variables are `+{id=1}+`.
+
+A filter of route `b` that uses `+{tenant}+`, such as `+SetPath=/{tenant}/orders/{id}+`, works only without the index, and only because of the route that did not match.
+
+To avoid this difference, place `Path` first in each route:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+          - id: a
+            uri: https://billing.example.org
+            predicates:
+            - Path=/billing/**
+            - Host={tenant}.example.com
+          - id: b
+            uri: https://orders.example.org
+            predicates:
+            - Path=/orders/{id}
+----
+
+The predicates of a route are evaluated in order and the evaluation stops at the first predicate that does not match.
+With `Path` first, the `Host` predicate of route `a` runs only for requests that start with `/billing`, so the URI template variables are `+{id=1}+` with and without the index.
+
+[[route-index-route-changes]]
+== Route Changes and Refresh
+
+The index is a snapshot of the routes.
+It is rebuilt each time the gateway publishes a successful `RefreshRoutesResultEvent`, which happens when the routes are loaded at startup and after each `RefreshRoutesEvent` (for example, through the `/actuator/gateway/refresh` endpoint, a configuration change or a discovery client update).
+
+The index assumes that routes change only through `RefreshRoutesResultEvent`.
+If routes change in another way, the index describes outdated routes, and requests can be routed differently than without the index.
+This is the case when:
+
+* The application defines its own `cachedCompositeRouteLocator` bean that is not a `CachingRouteLocator` and returns different routes over time.
+* The application calls `CachingRouteLocator.refresh()` directly, which clears the route cache without publishing an event.
+
+To change routes, publish a `RefreshRoutesEvent`.
+
+The index follows these rules during its lifecycle:
+
+* While no index is available (before the first build, while an index is rebuilt, or after a failed build), the gateway evaluates all routes, as without the index.
+* If a refresh fails, the gateway keeps its previous routes, and the index for those routes is kept.
+* If `spring.cloud.gateway.server.webflux.route-refresh-listener.enabled` is `false`, the first request triggers the first build and is itself served by evaluating all routes.
+
+[[route-index-refresh-window]]
+=== Refresh Window
+
+On a refresh, `CachingRouteLocator` first stores the new routes in its cache and then publishes `RefreshRoutesResultEvent` on the same thread.
+Between these two steps, the cache holds the new routes but the index has not been rebuilt yet.
+A request looked up in this interval is routed by the previous route set, as if it had arrived just before the refresh.
+
+A request never sees a partial or mixed route set: it uses either the complete previous index, the complete new index, or no index (all routes are evaluated).
+The interval is short, because the event is published right after the cache update and the rebuild reads the routes from the cache.
+
+[[route-index-no-benefit]]
+== Cases with No Benefit
+
+The index is keyed by the first path segment only.
+It brings little or no benefit in the following cases:
+
+* *Shared first segment*: if most routes start with the same segment, for example everything under `/api`, they all have the same key, and a request evaluates nearly all routes.
+* *WebFlux base path*: `spring.webflux.base-path` is prepended to every `Path` pattern, so every route has the first segment of the base path as its only key.
+* *No literal prefix*: routes without a `Path` predicate, or with patterns whose first segment is a variable, a wildcard or a regular expression (such as `+/{service}/**+`, `+/**+` or `+/a*/x+`), are unconstrained and evaluated for every request.
+The same applies to routes that combine `Path` with a non-path predicate through OR or that use NOT.
+* *Case-insensitive matching or custom path options*: if the `PathPatternParser` of `PathRoutePredicateFactory` is not case-sensitive or does not use `PathContainer.Options.HTTP_PATH`, all `Path` predicates are unconstrained.
+
+[[route-index-first-path-segment-constraint]]
+== Declaring Keys for Custom Predicates
+
+A custom predicate can declare the first path segments it requires by implementing `org.springframework.cloud.gateway.handler.predicate.FirstPathSegmentConstraint`.
+The interface can be implemented by a `Predicate<ServerWebExchange>`, such as a `GatewayPredicate` returned by a route predicate factory, or by an `AsyncPredicate<ServerWebExchange>`.
+
+The contract is:
+
+* If the predicate can be `true` for an exchange, the decoded first path segment of that exchange is in the set returned by `getRequiredFirstPathSegments()`.
+The decoded first path segment is `PathContainer.PathSegment#valueToMatch()` of the first segment of the path container stored in the exchange attribute `ServerWebExchangeUtils.GATEWAY_PREDICATE_PATH_CONTAINER_ATTR`.
+A request path without a segment, such as `/`, has the empty string as its first segment.
+* An empty set means that the predicate does not constrain the first path segment.
+* The method never returns `null`.
+
+The index reads the set when it is built, so the set should not change after the predicate is created.
+Predicates that do not implement the interface are unconstrained, so existing custom predicates keep working unchanged.
+
+The following predicate factory matches requests whose first path segment is one of the configured names:
+
+.ApiRoutePredicateFactory.java
+[source,java]
+----
+@Component
+public class ApiRoutePredicateFactory extends AbstractRoutePredicateFactory<ApiRoutePredicateFactory.Config> {
+
+	public ApiRoutePredicateFactory() {
+		super(Config.class);
+	}
+
+	@Override
+	public List<String> shortcutFieldOrder() {
+		return List.of("names");
+	}
+
+	@Override
+	public ShortcutType shortcutType() {
+		return ShortcutType.GATHER_LIST;
+	}
+
+	@Override
+	public Predicate<ServerWebExchange> apply(Config config) {
+		return new ApiPredicate(Set.copyOf(config.getNames()));
+	}
+
+	static class ApiPredicate implements GatewayPredicate, FirstPathSegmentConstraint {
+
+		private final Set<String> names;
+
+		ApiPredicate(Set<String> names) {
+			this.names = names;
+		}
+
+		@Override
+		public boolean test(ServerWebExchange exchange) {
+			PathContainer path = (PathContainer) exchange.getAttributes()
+				.computeIfAbsent(GATEWAY_PREDICATE_PATH_CONTAINER_ATTR,
+						key -> PathContainer.parsePath(exchange.getRequest().getURI().getRawPath()));
+			for (PathContainer.Element element : path.elements()) {
+				if (element instanceof PathContainer.PathSegment segment) {
+					return this.names.contains(segment.valueToMatch());
+				}
+			}
+			return false;
+		}
+
+		@Override
+		public Set<String> getRequiredFirstPathSegments() {
+			// test() is true only if the decoded first path segment is one of the names
+			return this.names;
+		}
+
+	}
+
+	public static class Config {
+
+		private List<String> names = new ArrayList<>();
+
+		public List<String> getNames() {
+			return names;
+		}
+
+		public Config setNames(List<String> names) {
+			this.names = names;
+			return this;
+		}
+
+	}
+
+}
+----
+
+A route with the predicate `Api=orders,users` then has the keys `orders` and `users`.
+
+WARNING: A predicate that violates the contract changes routing.
+If a predicate declares a set that does not contain the first path segment of a request it can match, the index skips the route for that request.
+The request is then routed to a later route or finds no route, while the default lookup would have selected the skipped route.

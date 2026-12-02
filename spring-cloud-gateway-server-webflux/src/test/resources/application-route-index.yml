@@ -1,0 +1,41 @@
+spring:
+  cloud:
+    discovery:
+      client:
+        simple:
+          instances:
+            testservice:
+              # load-balanced through BaseWebClientTests.TestLoadBalancerConfig (local port)
+              - uri: http://localhost:1
+    gateway.server.webflux:
+      discovery:
+        locator:
+          enabled: true
+          route-id-prefix: discovery_
+      default-filters:
+      - PrefixPath=/httpbin
+      routes:
+      # constrained: {get}
+      - id: yaml_get
+        uri: ${test.uri}
+        predicates:
+        - Path=/get
+
+      # constrained: {anything}
+      - id: yaml_anything
+        uri: ${test.uri}
+        predicates:
+        - Method=GET
+        - Path=/anything/{name}
+
+      # unconstrained: no Path predicate
+      - id: yaml_host
+        uri: ${test.uri}
+        predicates:
+        - Host=**.routeindex.org
+
+      # unconstrained: no Path predicate
+      - id: yaml_header
+        uri: ${test.uri}
+        predicates:
+        - Header=X-Route-Index
