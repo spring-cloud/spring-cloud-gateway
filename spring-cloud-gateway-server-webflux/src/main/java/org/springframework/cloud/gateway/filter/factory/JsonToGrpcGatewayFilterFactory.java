@@ -17,6 +17,7 @@
 package org.springframework.cloud.gateway.filter.factory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
@@ -320,8 +321,10 @@ public class JsonToGrpcGatewayFilterFactory extends AbstractGatewayFilterFactory
 				throws IOException, Descriptors.DescriptorValidationException {
 			Objects.requireNonNull(config.getProtoDescriptor(), "Proto Descriptor must not be null");
 			Resource descriptorFile = resourceLoader.getResource(config.getProtoDescriptor());
-			DescriptorProtos.FileDescriptorSet fileDescriptorSet = DescriptorProtos.FileDescriptorSet
-				.parseFrom(descriptorFile.getInputStream());
+			FileDescriptorSet fileDescriptorSet;
+			try (InputStream inputStream = descriptorFile.getInputStream()) {
+				fileDescriptorSet = FileDescriptorSet.parseFrom(inputStream);
+			}
 			DescriptorProtos.FileDescriptorProto fileProto = fileDescriptorSet.getFile(0);
 			Descriptors.FileDescriptor fileDescriptor = Descriptors.FileDescriptor.buildFrom(fileProto,
 					dependencies(fileDescriptorSet, fileProto.getDependencyList()));

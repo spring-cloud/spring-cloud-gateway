@@ -16,7 +16,7 @@
 
 package org.springframework.cloud.gateway.test.ssl;
 
-import java.net.URL;
+import java.io.InputStream;
 import java.security.KeyStore;
 
 import javax.net.ssl.KeyManagerFactory;
@@ -57,9 +57,8 @@ public class ClientCertAuthSSLTests extends SingleCertSSLTests {
 	public void setup() throws Exception {
 		KeyStore store = KeyStore.getInstance("JKS");
 
-		try {
-			URL url = ResourceUtils.getURL(keyStore);
-			store.load(url.openStream(), keyStorePassword != null ? keyStorePassword.toCharArray() : null);
+		try (InputStream inputStream = ResourceUtils.getURL(keyStore).openStream()) {
+			store.load(inputStream, keyStorePassword != null ? keyStorePassword.toCharArray() : null);
 		}
 		catch (Exception e) {
 			throw new WebServerException("Could not load key store ' " + keyStore + "'", e);

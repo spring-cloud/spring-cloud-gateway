@@ -17,7 +17,7 @@
 package org.springframework.cloud.gateway.config;
 
 import java.io.IOException;
-import java.net.URL;
+import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchProviderException;
@@ -80,9 +80,8 @@ public abstract class AbstractSslConfigurer<T, S> {
 			CertificateFactory certificateFactory = CertificateFactory.getInstance("X.509");
 			ArrayList<Certificate> allCerts = new ArrayList<>();
 			for (String trustedCert : ssl.getTrustedX509Certificates()) {
-				try {
-					URL url = ResourceUtils.getURL(trustedCert);
-					Collection<? extends Certificate> certs = certificateFactory.generateCertificates(url.openStream());
+				try (InputStream inputStream = ResourceUtils.getURL(trustedCert).openStream()) {
+					Collection<? extends Certificate> certs = certificateFactory.generateCertificates(inputStream);
 					allCerts.addAll(certs);
 				}
 				catch (IOException e) {
@@ -126,9 +125,8 @@ public abstract class AbstractSslConfigurer<T, S> {
 			KeyStore store = ssl.getKeyStoreProvider() != null
 					? KeyStore.getInstance(ssl.getKeyStoreType(), ssl.getKeyStoreProvider())
 					: KeyStore.getInstance(ssl.getKeyStoreType());
-			try {
-				URL url = ResourceUtils.getURL(ssl.getKeyStore());
-				store.load(url.openStream(),
+			try (InputStream inputStream = ResourceUtils.getURL(ssl.getKeyStore()).openStream()) {
+				store.load(inputStream,
 						ssl.getKeyStorePassword() != null ? ssl.getKeyStorePassword().toCharArray() : null);
 			}
 			catch (Exception e) {
