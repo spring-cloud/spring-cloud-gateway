@@ -17,7 +17,10 @@
 package org.springframework.cloud.gateway.server.mvc.filter;
 
 import java.net.URI;
+import java.util.Objects;
 import java.util.function.Consumer;
+
+import org.jspecify.annotations.Nullable;
 
 import org.springframework.cloud.gateway.server.mvc.common.Configurable;
 import org.springframework.cloud.gateway.server.mvc.common.HttpStatusHolder;
@@ -136,7 +139,10 @@ public interface FilterFunctions {
 	@Shortcut({ "status", "uri", "includeRequestParams", "includeRequestPath" })
 	@Configurable
 	static HandlerFilterFunction<ServerResponse, ServerResponse> redirectTo(RedirectToShortcutConfig config) {
-		return redirectTo(HttpStatusHolder.valueOf(config.getStatus()), config.getUri(), redirectConfig -> {
+		String status = Objects.requireNonNull(config.getStatus(), "Redirect status must not be null");
+		URI uri = Objects.requireNonNull(config.getUri(), "Redirect URI must not be null");
+
+		return redirectTo(HttpStatusHolder.valueOf(status), uri, redirectConfig -> {
 			redirectConfig.setIncludeRequestParams(config.isIncludeRequestParams());
 			redirectConfig.setIncludeRequestPath(config.isIncludeRequestPath());
 		});
@@ -381,15 +387,15 @@ public interface FilterFunctions {
 
 	class RedirectToShortcutConfig {
 
-		private String status;
+		private @Nullable String status;
 
-		private URI uri;
+		private @Nullable URI uri;
 
 		private boolean includeRequestParams;
 
 		private boolean includeRequestPath;
 
-		public String getStatus() {
+		public @Nullable String getStatus() {
 			return status;
 		}
 
@@ -397,7 +403,7 @@ public interface FilterFunctions {
 			this.status = status;
 		}
 
-		public URI getUri() {
+		public @Nullable URI getUri() {
 			return uri;
 		}
 
