@@ -35,16 +35,16 @@ public class WebsocketProperties {
 
 	/**
 	 * Origins allowed to open a WebSocket connection in addition to the same origin. Each
-	 * value is a specific origin such as https://example.com, or "*". For wildcard
-	 * patterns use allowedOriginPatterns. By default, only same-origin handshakes are
-	 * accepted. An origin is accepted if it matches either allowedOrigins or
-	 * allowedOriginPatterns.
+	 * value is a specific origin such as https&#58;//example.com, or "&#42;". For
+	 * wildcard patterns use allowedOriginPatterns. By default, only same-origin
+	 * handshakes are accepted. An origin is accepted if it matches either allowedOrigins
+	 * or allowedOriginPatterns.
 	 */
 	private List<String> allowedOrigins = new ArrayList<>();
 
 	/**
 	 * Origin patterns allowed to open a WebSocket connection in addition to the same
-	 * origin. Supports patterns such as https://*.example.com, and "*" allows all
+	 * origin. Supports patterns such as https&#58;//*.example.com, and "&#42;" allows all
 	 * origins.
 	 */
 	private List<String> allowedOriginPatterns = new ArrayList<>();
