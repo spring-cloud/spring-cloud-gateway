@@ -36,6 +36,27 @@ spring:
               - RedirectTo=302,https://acme.org
 ----
 
+The following example enables both `includeRequestParams` and `includeRequestPath` using the shortcut configuration:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: redirectto_route
+              uri: https://example.org
+              predicates:
+              - Path=/**
+              filters:
+              - RedirectTo=302,https://acme.org,true,true
+----
+
+The `RedirectTo` shortcut accepts the following arguments in order: `status`, `uri`, `includeRequestParams`, and `includeRequestPath`. Both optional properties default to `false`.
+
 .GatewaySampleApplication.java
 [source,java]
 ----

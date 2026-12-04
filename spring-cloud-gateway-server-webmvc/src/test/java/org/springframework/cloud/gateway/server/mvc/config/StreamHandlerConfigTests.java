@@ -48,6 +48,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 public class StreamHandlerConfigTests {
 
+	/**
+	 * RabbitMQ container used for stream handler integration tests.
+	 */
 	@Container
 	@ServiceConnection
 	public static RabbitMQContainer rabbitmq = new RabbitMQContainer("rabbitmq:3.7.25-management-alpine");
