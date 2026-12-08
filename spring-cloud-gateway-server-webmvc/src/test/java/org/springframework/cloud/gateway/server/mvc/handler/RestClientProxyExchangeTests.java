@@ -20,10 +20,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.util.Collections;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
+import org.apache.coyote.CloseNowException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
@@ -44,6 +46,7 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -53,15 +56,80 @@ import static org.mockito.Mockito.when;
  * Tests for {@link RestClientProxyExchange}.
  *
  * @author Goutam Adwant
+ * @author Ahmed Elgamal
  */
 class RestClientProxyExchangeTests {
 
+	private final IOException upstreamAborted = new IOException("upstream aborted");
+
+	private final MockHttpServletRequest servletRequest = MockMvcRequestBuilders.get("http://localhost/stream-sse-mvc")
+		.buildRequest(null);
+
 	@Test
 	void exchangeWhenStreamingResponseCopyFailsThenDoesNotCloseClientResponse() {
-		RestClient restClient = mock(RestClient.class);
-		RestClient.RequestBodyUriSpec requestSpec = mock(RestClient.RequestBodyUriSpec.class);
 		CloseAwareInputStream responseBody = new CloseAwareInputStream();
 		TestClientHttpResponse clientResponse = new TestClientHttpResponse(responseBody);
+
+		ServerResponse serverResponse = exchange(clientResponse);
+
+		assertThatIOException()
+			.isThrownBy(() -> serverResponse.writeTo(this.servletRequest, new ClientDisconnectedResponse(),
+					Collections::emptyList))
+			.withMessage("client disconnected");
+		assertThat(clientResponse.closed).isFalse();
+		assertThat(responseBody.closed).isTrue();
+	}
+
+	@Test
+	void exchangeWhenUpstreamAbortsCommittedResponseThenAbortsTheClientConnection() {
+		// the body answers one byte and then fails, and the streaming copy flushes that
+		// byte, which is what commits the response
+		CloseAwareInputStream responseBody = new CloseAwareInputStream(this.upstreamAborted, 1);
+		TestClientHttpResponse clientResponse = new TestClientHttpResponse(responseBody);
+		MockHttpServletResponse servletResponse = new MockHttpServletResponse();
+
+		ServerResponse serverResponse = exchange(clientResponse);
+
+		assertThatThrownBy(() -> serverResponse.writeTo(this.servletRequest, servletResponse, Collections::emptyList))
+			.isInstanceOf(CloseNowException.class)
+			.cause()
+			.isSameAs(this.upstreamAborted);
+		assertThat(servletResponse.isCommitted()).isTrue();
+		assertThat(clientResponse.closed).isFalse();
+		assertThat(responseBody.closed).isTrue();
+	}
+
+	@Test
+	void exchangeWhenUpstreamAbortsUncommittedResponseThenFailsWithTheUpstreamFailure() {
+		// the body fails on the first read, so nothing is written and nothing is flushed
+		CloseAwareInputStream responseBody = new CloseAwareInputStream(this.upstreamAborted, 0);
+		TestClientHttpResponse clientResponse = new TestClientHttpResponse(responseBody);
+		MockHttpServletResponse servletResponse = new MockHttpServletResponse();
+
+		ServerResponse serverResponse = exchange(clientResponse);
+
+		assertThatThrownBy(() -> serverResponse.writeTo(this.servletRequest, servletResponse, Collections::emptyList))
+			.isSameAs(this.upstreamAborted);
+		assertThat(servletResponse.isCommitted()).isFalse();
+	}
+
+	@Test
+	void exchangeWhenClientDisconnectsFromCommittedResponseThenFailsWithTheClientFailure() {
+		CloseAwareInputStream responseBody = new CloseAwareInputStream();
+		TestClientHttpResponse clientResponse = new TestClientHttpResponse(responseBody);
+		ClientDisconnectedResponse servletResponse = new ClientDisconnectedResponse();
+		servletResponse.setCommitted(true);
+
+		ServerResponse serverResponse = exchange(clientResponse);
+
+		assertThatThrownBy(() -> serverResponse.writeTo(this.servletRequest, servletResponse, Collections::emptyList))
+			.isExactlyInstanceOf(IOException.class)
+			.hasMessage("client disconnected");
+	}
+
+	private ServerResponse exchange(TestClientHttpResponse clientResponse) {
+		RestClient restClient = mock(RestClient.class);
+		RestClient.RequestBodyUriSpec requestSpec = mock(RestClient.RequestBodyUriSpec.class);
 
 		when(restClient.method(HttpMethod.GET)).thenReturn(requestSpec);
 		when(requestSpec.uri(any(URI.class))).thenReturn(requestSpec);
@@ -72,20 +140,12 @@ class RestClientProxyExchangeTests {
 		});
 
 		RestClientProxyExchange proxyExchange = new RestClientProxyExchange(restClient, new GatewayMvcProperties());
-		MockHttpServletRequest servletRequest = MockMvcRequestBuilders.get("http://localhost/stream-sse-mvc")
-			.buildRequest(null);
-		ServerRequest serverRequest = ServerRequest.create(servletRequest, Collections.emptyList());
+		ServerRequest serverRequest = ServerRequest.create(this.servletRequest, Collections.emptyList());
 		ProxyExchange.Request request = proxyExchange.request(serverRequest)
 			.uri(URI.create("http://localhost:8781/stream-sse-mvc"))
 			.build();
 
-		ServerResponse serverResponse = proxyExchange.exchange(request);
-
-		assertThatIOException().isThrownBy(
-				() -> serverResponse.writeTo(servletRequest, new ClientDisconnectedResponse(), Collections::emptyList))
-			.withMessage("client disconnected");
-		assertThat(clientResponse.closed).isFalse();
-		assertThat(responseBody.closed).isTrue();
+		return proxyExchange.exchange(request);
 	}
 
 	private static final class ClientDisconnectedResponse extends MockHttpServletResponse {
@@ -119,20 +179,41 @@ class RestClientProxyExchangeTests {
 
 	private static final class CloseAwareInputStream extends InputStream {
 
-		private final AtomicBoolean read = new AtomicBoolean();
+		private final AtomicInteger reads = new AtomicInteger();
+
+		private final @Nullable IOException failure;
+
+		private final int bytesBeforeFailure;
 
 		private boolean closed;
 
-		@Override
-		public int read() {
-			return -1;
+		private CloseAwareInputStream() {
+			this(null, 1);
+		}
+
+		/**
+		 * @param failure the failure to answer with, as an upstream that abandons the
+		 * body it has started does
+		 * @param bytesBeforeFailure how many bytes to answer before it, one per read
+		 */
+		private CloseAwareInputStream(@Nullable IOException failure, int bytesBeforeFailure) {
+			this.failure = failure;
+			this.bytesBeforeFailure = bytesBeforeFailure;
 		}
 
 		@Override
-		public int read(byte[] b, int off, int len) {
-			if (this.read.compareAndSet(false, true)) {
+		public int read() throws IOException {
+			return read(new byte[1], 0, 1);
+		}
+
+		@Override
+		public int read(byte[] b, int off, int len) throws IOException {
+			if (this.reads.getAndIncrement() < this.bytesBeforeFailure) {
 				b[off] = 'd';
 				return 1;
+			}
+			if (this.failure != null) {
+				throw this.failure;
 			}
 			return -1;
 		}
@@ -154,8 +235,12 @@ class RestClientProxyExchangeTests {
 		private boolean closed;
 
 		private TestClientHttpResponse(CloseAwareInputStream body) {
+			this(body, MediaType.TEXT_EVENT_STREAM);
+		}
+
+		private TestClientHttpResponse(CloseAwareInputStream body, MediaType contentType) {
 			this.body = body;
-			this.headers.setContentType(MediaType.TEXT_EVENT_STREAM);
+			this.headers.setContentType(contentType);
 		}
 
 		@Override
