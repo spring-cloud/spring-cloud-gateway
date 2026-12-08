@@ -97,6 +97,29 @@ class RemoveJsonAttributesResponseBodyShortcutTests {
 			});
 	}
 
+	@Test
+	@SuppressWarnings("unchecked")
+	void shortcutWithTrailingTrueStripsMultipleNestedAttributes() {
+		String requestBody = "{\"Foo\":\"remove-me\",\"Bar\":\"remove-me-too\",\"Baz\":\"keep-me\"}";
+		restClient.post()
+			.uri("/anything")
+			.header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+			.body(requestBody)
+			.exchange()
+			.expectStatus()
+			.isOk()
+			.expectBody(Map.class)
+			.consumeWith(res -> {
+				Map<String, Object> body = res.getResponseBody();
+				assertThat(body).isNotNull();
+				assertThat(body).containsEntry("data", requestBody);
+				Map<String, Object> json = getMap(body, "json");
+				assertThat(json).isNotNull();
+				assertThat(json).doesNotContainKeys("Foo", "Bar");
+				assertThat(json).containsEntry("Baz", "keep-me");
+			});
+	}
+
 	@SpringBootConfiguration
 	@EnableAutoConfiguration
 	@LoadBalancerClient(name = "httpbin", configuration = TestLoadBalancerConfig.Httpbin.class)
