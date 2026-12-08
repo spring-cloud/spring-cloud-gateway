@@ -76,19 +76,8 @@ public class RestClientProxyExchange extends AbstractProxyExchange {
 				InputStream inputStream = MvcUtils.getAttribute(request.getServerRequest(),
 						MvcUtils.CLIENT_RESPONSE_INPUT_STREAM_ATTR);
 				Objects.requireNonNull(inputStream, "input stream cannot be null");
-				IOException copyException = null;
-				try {
-					// copy body from request to clientHttpRequest
-					RestClientProxyExchange.this.copyResponseBody(clientResponse, inputStream,
-							httpServletResponse.getOutputStream());
-				}
-				catch (IOException ex) {
-					copyException = ex;
-					throw ex;
-				}
-				finally {
-					RestClientProxyExchange.this.closeResponse(clientResponse, inputStream, copyException);
-				}
+				// copy body from the upstream response to the client
+				RestClientProxyExchange.this.writeResponseBody(clientResponse, inputStream, httpServletResponse);
 				return null;
 			});
 		ClientHttpResponseAdapter proxyExchangeResponse = new ClientHttpResponseAdapter(clientResponse);
