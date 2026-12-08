@@ -15,6 +15,12 @@ spring.cloud.gateway.server.webmvc:
         - Path=/post
       filters:
         - RemoveJsonAttributesResponseBody=Foo,true
+    - id: removeMultipleJsonAttrsWithFlag
+      uri: ${httpbin.base}
+      predicates:
+        - Path=/anything
+      filters:
+        - RemoveJsonAttributesResponseBody=Foo,Bar,true
 
 logging:
   level:
