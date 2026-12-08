@@ -58,8 +58,8 @@ In addition, through the `spring.cloud.gateway.server.webflux.metrics.path-tags.
 
 WARNING: The property `spring.cloud.gateway.server.webflux.metrics.tags.path.enabled` will also add the above metric but has the side effect of the value ending up as a tag.  This property is deprecated and will be removed in a future release.
 
-These metrics are then available to be scraped from `/actuator/metrics/spring.cloud.gateway.requests` and can be easily integrated with Prometheus to create a link:images/gateway-grafana-dashboard.jpeg[Grafana] link:gateway-grafana-dashboard.json[dashboard].
-You can also alarm with these useful metrics to take an example from link:gateway-alarming.adoc[alarming-template].
+These metrics are then available to be scraped from `/actuator/metrics/spring.cloud.gateway.requests` and can be easily integrated with Prometheus to create a xref:image$gateway-grafana-dashboard.jpeg[Spring Cloud Gateway Diagram] xref:attachment$gateway-grafana-dashboard.json[dashboard].
+You can also alarm with these useful metrics to take an example from xref:attachment$gateway-alarming.yaml[alarming-template].
 
 NOTE: To enable the prometheus endpoint, add `micrometer-registry-prometheus` as a project dependency.
 
@@ -151,7 +151,7 @@ For example, if the request comes into the Gateway over `HTTPS` but the `Service
 The opposite situation can also apply.
 However, if `GATEWAY_SCHEME_PREFIX_ATTR` is specified for the route in the Gateway configuration, the prefix is stripped and the resulting scheme from the route URL overrides the `ServiceInstance` configuration.
 
-TIP: Gateway supports all the LoadBalancer features. You can read more about them in the https://docs.spring.io/spring-cloud-commons/docs/current/reference/html/#spring-cloud-loadbalancer[Spring Cloud Commons documentation].
+TIP: Gateway supports all the LoadBalancer features. You can read more about them in the https://docs.spring.io/spring-cloud-commons/reference/{spring-cloud-version}/spring-cloud-commons/loadbalancer.html[Spring Cloud Commons documentation].
 
 [[routetorequesturl-filter]]
 == `RouteToRequestUrl` Filter
@@ -199,7 +199,7 @@ spring:
 
 Browsers do not enforce CORS on WebSocket handshakes, so the websocket routing filter checks the `Origin` header itself. By default, only same-origin handshakes and handshakes without an `Origin` header (such as those from non-browser clients) are accepted. Cross-origin handshakes are rejected with a `403 Forbidden` response.
 
-To accept handshakes from other origins, set `spring.cloud.gateway.server.webflux.websocket.allowed-origins` to a list of specific origins, such as `https://example.com`, or set `spring.cloud.gateway.server.webflux.websocket.allowed-origin-patterns` for more flexible patterns, such as `https://*.example.com`. A value of `*` allows all origins. If both are set, an origin matching either is accepted. The following listing allows handshakes from any subdomain of `example.com`:
+To accept handshakes from other origins, set `spring.cloud.gateway.server.webflux.websocket.allowed-origins` to a list of specific origins, such as  `\https://example.com`, or set `spring.cloud.gateway.server.webflux.websocket.allowed-origin-patterns` for more flexible patterns, such as `\https://{asterisk}.example.com`. A value of `{asterisk}` allows all origins. If both are set, an origin matching either is accepted. The following listing allows handshakes from any subdomain of `example.com`:
 
 .application.yml
 [source,yaml]
