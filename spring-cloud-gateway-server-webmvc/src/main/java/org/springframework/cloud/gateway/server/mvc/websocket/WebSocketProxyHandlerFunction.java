@@ -64,8 +64,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  *
  * <p>
  * The handshake runs the configured {@link HandshakeInterceptor}s (by default an origin
- * check), then connects to the backend, and only then completes the client handshake
- * with the subprotocol the backend accepted. If the backend cannot be reached the client
+ * check), then connects to the backend, and only then completes the client handshake with
+ * the subprotocol the backend accepted. If the backend cannot be reached the client
  * receives {@code 502 Bad Gateway}.
  */
 public class WebSocketProxyHandlerFunction implements WebSocketHandlerFunction {
@@ -158,8 +158,8 @@ public class WebSocketProxyHandlerFunction implements WebSocketHandlerFunction {
 		return protocols;
 	}
 
-	private WebSocketSession connect(WebSocketProxyBridge bridge, URI url, HttpHeaders headers,
-			List<String> protocols) throws Exception {
+	private WebSocketSession connect(WebSocketProxyBridge bridge, URI url, HttpHeaders headers, List<String> protocols)
+			throws Exception {
 		WebSocketHttpHeaders webSocketHeaders = new WebSocketHttpHeaders(headers);
 		if (!protocols.isEmpty()) {
 			webSocketHeaders.setSecWebSocketProtocol(protocols);

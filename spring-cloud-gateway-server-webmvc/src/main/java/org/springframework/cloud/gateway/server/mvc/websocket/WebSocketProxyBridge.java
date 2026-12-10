@@ -35,12 +35,12 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 
 /**
- * Relays messages and close events between the client session and the backend session
- * of a single proxied WebSocket connection.
+ * Relays messages and close events between the client session and the backend session of
+ * a single proxied WebSocket connection.
  *
  * <p>
- * The backend is connected before the client handshake completes, so messages the
- * backend sends in between are buffered until the client session is established.
+ * The backend is connected before the client handshake completes, so messages the backend
+ * sends in between are buffered until the client session is established.
  *
  * <p>
  * Text, binary and pong messages are relayed. Ping messages are not: the servlet
@@ -86,8 +86,8 @@ class WebSocketProxyBridge {
 	}
 
 	/**
-	 * Handler for the client's connection to the gateway. Offers only the subprotocol
-	 * the backend accepted.
+	 * Handler for the client's connection to the gateway. Offers only the subprotocol the
+	 * backend accepted.
 	 */
 	WebSocketHandler clientHandler() {
 		return this.clientHandler;

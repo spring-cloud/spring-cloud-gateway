@@ -71,20 +71,19 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
  * Integration tests for proxying WebSocket connections through routes in the same
  * application to backend endpoints under {@code /backend}.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-		properties = {
-				// the default function routes would otherwise shadow the backend endpoints
-				"spring.cloud.gateway.server.webmvc.function.enabled=false",
-				"spring.cloud.gateway.server.webmvc.websocket.allowed-origins=https://exact.allowed.example",
-				"spring.cloud.gateway.server.webmvc.websocket.allowed-origin-patterns=https://*.allowed.example",
-				"spring.cloud.gateway.server.webmvc.websocket.max-message-size=256KB",
-				"spring.cloud.gateway.server.webmvc.routes[0].id=ws_down",
-				"spring.cloud.gateway.server.webmvc.routes[0].uri=ws://localhost:1",
-				"spring.cloud.gateway.server.webmvc.routes[0].predicates[0]=Path=/down/**",
-				"spring.cloud.gateway.server.webmvc.routes[1].id=ws_lb",
-				"spring.cloud.gateway.server.webmvc.routes[1].uri=lb://testservice",
-				"spring.cloud.gateway.server.webmvc.routes[1].predicates[0]=Path=/lb/**",
-				"spring.cloud.gateway.server.webmvc.routes[1].filters[0]=StripPrefix=1" })
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+		// the default function routes would otherwise shadow the backend endpoints
+		"spring.cloud.gateway.server.webmvc.function.enabled=false",
+		"spring.cloud.gateway.server.webmvc.websocket.allowed-origins=https://exact.allowed.example",
+		"spring.cloud.gateway.server.webmvc.websocket.allowed-origin-patterns=https://*.allowed.example",
+		"spring.cloud.gateway.server.webmvc.websocket.max-message-size=256KB",
+		"spring.cloud.gateway.server.webmvc.routes[0].id=ws_down",
+		"spring.cloud.gateway.server.webmvc.routes[0].uri=ws://localhost:1",
+		"spring.cloud.gateway.server.webmvc.routes[0].predicates[0]=Path=/down/**",
+		"spring.cloud.gateway.server.webmvc.routes[1].id=ws_lb",
+		"spring.cloud.gateway.server.webmvc.routes[1].uri=lb://testservice",
+		"spring.cloud.gateway.server.webmvc.routes[1].predicates[0]=Path=/lb/**",
+		"spring.cloud.gateway.server.webmvc.routes[1].filters[0]=StripPrefix=1" })
 public class WebSocketProxyIntegrationTests {
 
 	private static final int LARGE_MESSAGE_SIZE = 200 * 1024;

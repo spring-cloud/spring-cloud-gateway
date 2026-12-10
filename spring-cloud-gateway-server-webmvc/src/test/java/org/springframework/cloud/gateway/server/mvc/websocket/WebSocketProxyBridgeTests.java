@@ -162,10 +162,8 @@ public class WebSocketProxyBridgeTests {
 
 		verify(backend).close(CloseStatus.NORMAL);
 		assertThat(WebSocketProxyBridge.sendable(CloseStatus.NO_CLOSE_FRAME)).isEqualTo(CloseStatus.GOING_AWAY);
-		assertThat(WebSocketProxyBridge.sendable(CloseStatus.TLS_HANDSHAKE_FAILURE))
-			.isEqualTo(CloseStatus.GOING_AWAY);
-		assertThat(WebSocketProxyBridge.sendable(CloseStatus.POLICY_VIOLATION))
-			.isEqualTo(CloseStatus.POLICY_VIOLATION);
+		assertThat(WebSocketProxyBridge.sendable(CloseStatus.TLS_HANDSHAKE_FAILURE)).isEqualTo(CloseStatus.GOING_AWAY);
+		assertThat(WebSocketProxyBridge.sendable(CloseStatus.POLICY_VIOLATION)).isEqualTo(CloseStatus.POLICY_VIOLATION);
 	}
 
 	@Test

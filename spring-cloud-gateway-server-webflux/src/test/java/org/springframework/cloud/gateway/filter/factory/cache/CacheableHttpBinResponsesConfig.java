@@ -34,11 +34,11 @@ import org.springframework.web.server.WebFilter;
 
 /**
  * Spring Security's default response headers include
- * {@code Cache-Control: no-cache, no-store, max-age=0, must-revalidate}, which a
- * response cache must not store. The local response cache tests use the in-process
- * httpbin as their upstream, so this removes the {@code no-store} and {@code private}
- * directives from its responses, keeping the rest of the headers (including
- * {@code Pragma} and {@code Expires}) as Spring Security wrote them.
+ * {@code Cache-Control: no-cache, no-store, max-age=0, must-revalidate}, which a response
+ * cache must not store. The local response cache tests use the in-process httpbin as
+ * their upstream, so this removes the {@code no-store} and {@code private} directives
+ * from its responses, keeping the rest of the headers (including {@code Pragma} and
+ * {@code Expires}) as Spring Security wrote them.
  */
 @TestConfiguration(proxyBeanMethods = false)
 class CacheableHttpBinResponsesConfig {

@@ -49,18 +49,22 @@ public class WebSocketProxyProperties {
 
 	/**
 	 * Origin patterns allowed to open a WebSocket connection in addition to the same
-	 * origin. Unlike allowedOrigins, supports wildcards such as
-	 * https://*.example.com or https://example.com:[8080,8081].
+	 * origin. Unlike allowedOrigins, supports wildcards such as https://*.example.com or
+	 * https://example.com:[8080,8081].
 	 */
 	private List<String> allowedOriginPatterns = new ArrayList<>();
 
 	/** Time allowed to connect to the backend before the handshake fails. */
 	private Duration connectTimeout = Duration.ofSeconds(10);
 
-	/** Time allowed to send a single message to either side before the session is closed. */
+	/**
+	 * Time allowed to send a single message to either side before the session is closed.
+	 */
 	private Duration sendTimeLimit = Duration.ofSeconds(10);
 
-	/** Maximum amount of buffered outbound data per session before the session is closed. */
+	/**
+	 * Maximum amount of buffered outbound data per session before the session is closed.
+	 */
 	private DataSize sendBufferSizeLimit = DataSize.ofKilobytes(512);
 
 	/** Maximum size of a single message received from either side. */
