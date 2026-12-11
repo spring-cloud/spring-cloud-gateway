@@ -16,7 +16,9 @@
 
 package org.springframework.cloud.gateway.filter;
 
+import java.io.IOException;
 import java.net.URI;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -29,9 +31,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.web.reactive.socket.CloseStatus;
+import org.springframework.web.reactive.socket.WebSocketHandler;
+import org.springframework.web.reactive.socket.WebSocketSession;
 import org.springframework.web.reactive.socket.client.WebSocketClient;
 import org.springframework.web.reactive.socket.server.WebSocketService;
 import org.springframework.web.server.ServerWebExchange;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Hooks;
+import reactor.core.publisher.Mono;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -160,6 +169,57 @@ public class WebsocketRoutingFilterTests {
 
 		assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 		verifyNoInteractions(webSocketService, chain);
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	public void closePropagationFailureIsNotDroppedAsError() {
+		ObjectProvider<List<HttpHeadersFilter>> headersFilters = mock(ObjectProvider.class);
+		when(headersFilters.getIfAvailable(any())).thenReturn(new ArrayList<>());
+		WebSocketClient webSocketClient = mock(WebSocketClient.class);
+		WebSocketService webSocketService = mock(WebSocketService.class);
+		WebsocketRoutingFilter filter = new WebsocketRoutingFilter(webSocketClient, webSocketService,
+				headersFilters);
+
+		WebSocketSession clientSession = mock(WebSocketSession.class);
+		when(clientSession.getId()).thenReturn("client");
+		when(clientSession.isOpen()).thenReturn(true);
+		when(clientSession.closeStatus()).thenReturn(Mono.just(CloseStatus.NORMAL));
+		// Writing the close frame to the already broken client connection fails
+		when(clientSession.close(any())).thenReturn(Mono.error(new IOException("Broken pipe")));
+		when(clientSession.receive()).thenReturn(Flux.empty());
+		when(clientSession.send(any())).thenReturn(Mono.empty());
+
+		WebSocketSession proxySession = mock(WebSocketSession.class);
+		when(proxySession.getId()).thenReturn("proxy");
+		when(proxySession.isOpen()).thenReturn(true);
+		when(proxySession.closeStatus()).thenReturn(Mono.just(CloseStatus.NORMAL));
+		when(proxySession.close(any())).thenReturn(Mono.empty());
+		when(proxySession.receive()).thenReturn(Flux.empty());
+		when(proxySession.send(any())).thenReturn(Mono.empty());
+
+		when(webSocketClient.execute(any(), any(), any())).thenAnswer(invocation -> invocation
+			.getArgument(2, WebSocketHandler.class).handle(proxySession));
+		List<WebSocketHandler> handlers = new ArrayList<>();
+		when(webSocketService.handleRequest(any(), any())).thenAnswer(invocation -> {
+			handlers.add(invocation.getArgument(1, WebSocketHandler.class));
+			return Mono.empty();
+		});
+
+		MockServerWebExchange exchange = MockServerWebExchange
+			.from(MockServerHttpRequest.get("http://gateway.example/ws").header(UPGRADE, "WebSocket"));
+		exchange.getAttributes().put(GATEWAY_REQUEST_URL_ATTR, URI.create("ws://backend/ws"));
+		filter.filter(exchange, mock(GatewayFilterChain.class)).block();
+
+		List<Throwable> dropped = new CopyOnWriteArrayList<>();
+		Hooks.onErrorDropped(dropped::add);
+		try {
+			handlers.get(0).handle(clientSession).block();
+		}
+		finally {
+			Hooks.resetOnErrorDropped();
+		}
+		assertThat(dropped).isEmpty();
 	}
 
 	private static MockServerHttpRequest originRequest(String origin) {

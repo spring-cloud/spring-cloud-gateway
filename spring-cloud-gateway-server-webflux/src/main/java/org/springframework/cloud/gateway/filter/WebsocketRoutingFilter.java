@@ -359,8 +359,16 @@ public class WebsocketRoutingFilter implements GlobalFilter, Ordered {
 							.doOnError(throwable -> logReceiveError("backend proxySession", proxySession.getId(),
 									"session", session.getId(), throwable)));
 					// .log("sessionSend", Level.FINE);
-					// Ensure closeStatus from one propagates to the other
-					Mono.when(serverClose, proxyClose).subscribe();
+					// Ensure closeStatus from one propagates to the other. A failure here
+					// usually means the peer connection is already gone (e.g. broken pipe
+					// while writing the close frame), so log it instead of letting it reach
+					// the default onErrorDropped handler as an ERROR.
+					Mono.when(serverClose, proxyClose).subscribe(null, throwable -> {
+						if (log.isDebugEnabled()) {
+							log.debug("Error propagating WebSocket close status, client session: " + session.getId()
+									+ ", proxySession: " + proxySession.getId(), throwable);
+						}
+					});
 					// Complete when both sessions are done
 					return Mono.zip(proxySessionSend, serverSessionSend).then();
 				}
