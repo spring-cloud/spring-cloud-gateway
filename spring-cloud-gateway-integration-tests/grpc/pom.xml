@@ -13,7 +13,8 @@
 	<properties>
 		<protoc.version>3.25.1</protoc.version>
 		<protobuf.version>4.33.6</protobuf.version>
-		<grpc.version>1.77.1</grpc.version>
+		<!-- Only for protoc-gen-grpc-java; runtime gRPC artifacts are managed by the Spring Boot BOM. Keep in sync with Boot's grpc-java.version -->
+		<grpc.version>1.84.1</grpc.version>
 	</properties>
 
 	<parent>
@@ -39,12 +40,10 @@
 		<dependency>
 			<groupId>io.grpc</groupId>
 			<artifactId>grpc-netty</artifactId>
-			<version>${grpc.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>io.grpc</groupId>
 			<artifactId>grpc-protobuf</artifactId>
-			<version>${grpc.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>com.google.protobuf</groupId>
@@ -54,7 +53,6 @@
 		<dependency>
 			<groupId>io.grpc</groupId>
 			<artifactId>grpc-stub</artifactId>
-			<version>${grpc.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>tools.jackson.core</groupId>
