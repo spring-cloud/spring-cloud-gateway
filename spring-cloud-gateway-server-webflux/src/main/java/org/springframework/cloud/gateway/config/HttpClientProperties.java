@@ -558,6 +558,13 @@ public class HttpClientProperties {
 		/** Proxy ping frames to downstream services, defaults to true. */
 		private boolean proxyPing = true;
 
+		/**
+		 * Enables WebSocket compression (permessage-deflate) for proxied WebSockets, on
+		 * both the client to gateway and the gateway to downstream service connections.
+		 * Defaults to false.
+		 */
+		private boolean compress = false;
+
 		public Integer getMaxFramePayloadLength() {
 			return this.maxFramePayloadLength;
 		}
@@ -574,10 +581,19 @@ public class HttpClientProperties {
 			this.proxyPing = proxyPing;
 		}
 
+		public boolean isCompress() {
+			return compress;
+		}
+
+		public void setCompress(boolean compress) {
+			this.compress = compress;
+		}
+
 		@Override
 		public String toString() {
 			return new ToStringCreator(this).append("maxFramePayloadLength", maxFramePayloadLength)
 				.append("proxyPing", proxyPing)
+				.append("compress", compress)
 				.toString();
 		}
 
