@@ -216,6 +216,26 @@ spring:
 
 NOTE: When the gateway runs behind a proxy, same-origin checks use the request URI as seen by the gateway. Configure `server.forward-headers-strategy` so that the forwarded host and scheme are applied.
 
+[[websocket-compression]]
+=== Compression
+
+The websocket routing filter does not forward the `Sec-WebSocket-Extensions` header. The connection between the client and the gateway and the connection between the gateway and the downstream service each negotiate their own extensions, and by default neither negotiates any. To let both connections use the `permessage-deflate` extension (https://www.rfc-editor.org/rfc/rfc7692[RFC 7692]), set `spring.cloud.gateway.server.webflux.httpclient.websocket.compress` to `true`:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            websocket:
+              compress: true
+----
+
+With this property set, the gateway accepts `permessage-deflate` when a client offers it and offers `permessage-deflate` to the downstream service. Each connection uses compression only if its peer agrees, so clients and services that do not support the extension still work. The gateway decompresses each message it receives and compresses it again before forwarding it.
+
 [[marking-an-exchange-as-routed]]
 == Marking An Exchange As Routed
 

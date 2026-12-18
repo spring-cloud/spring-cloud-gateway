@@ -925,7 +925,8 @@ public class GatewayAutoConfiguration {
 				HttpClient httpClient) {
 			Supplier<WebsocketClientSpec.Builder> builderSupplier = () -> {
 				WebsocketClientSpec.Builder builder = WebsocketClientSpec.builder()
-					.handlePing(properties.getWebsocket().isProxyPing());
+					.handlePing(properties.getWebsocket().isProxyPing())
+					.compress(properties.getWebsocket().isCompress());
 				if (properties.getWebsocket().getMaxFramePayloadLength() != null) {
 					builder.maxFramePayloadLength(properties.getWebsocket().getMaxFramePayloadLength());
 				}
@@ -945,6 +946,7 @@ public class GatewayAutoConfiguration {
 				PropertyMapper map = PropertyMapper.get();
 				map.from(websocket::getMaxFramePayloadLength).when(Objects::nonNull).to(builder::maxFramePayloadLength);
 				map.from(websocket::isProxyPing).to(builder::handlePing);
+				map.from(websocket::isCompress).to(builder::compress);
 				return builder;
 			};
 
