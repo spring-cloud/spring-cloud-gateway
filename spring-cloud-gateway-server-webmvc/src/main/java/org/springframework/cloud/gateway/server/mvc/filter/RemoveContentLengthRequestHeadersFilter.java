@@ -20,8 +20,6 @@ import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.function.ServerRequest;
 
-// jdk http clients seem to not like having this copied from the initial request.
-// urlconnection fails with form url encoded
 public class RemoveContentLengthRequestHeadersFilter implements HttpHeadersFilter.RequestHttpHeadersFilter, Ordered {
 
 	@Override
@@ -31,7 +29,7 @@ public class RemoveContentLengthRequestHeadersFilter implements HttpHeadersFilte
 
 	@Override
 	public HttpHeaders apply(HttpHeaders input, ServerRequest request) {
-		if (input.containsHeader(HttpHeaders.CONTENT_LENGTH)) {
+		if (input.containsHeader(HttpHeaders.CONTENT_LENGTH) && FormFilter.isFormPost(request.servletRequest())) {
 
 			HttpHeaders filtered = new HttpHeaders();
 			// avoids read only if input is read only
