@@ -98,6 +98,12 @@
         </dependency>
         <!-- Third party dependencies -->
         <dependency>
+            <!-- for the connection abort of a committed response, see AbstractProxyExchange -->
+            <groupId>org.apache.tomcat.embed</groupId>
+            <artifactId>tomcat-embed-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
             <artifactId>caffeine</artifactId>
             <optional>true</optional>
