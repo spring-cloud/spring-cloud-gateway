@@ -113,6 +113,12 @@ public class GatewayAutoConfigurationTests {
 				assertThat(httpClient.configuration().loggingHandler()).isNull();
 				assertThat(httpClient.configuration().options())
 					.doesNotContainKey(ChannelOption.CONNECT_TIMEOUT_MILLIS);
+
+				ReactorNettyRequestUpgradeStrategy upgradeStrategy = context
+					.getBean(ReactorNettyRequestUpgradeStrategy.class);
+				assertThat(upgradeStrategy.getWebsocketServerSpec().compress()).isFalse();
+				ReactorNettyWebSocketClient webSocketClient = context.getBean(ReactorNettyWebSocketClient.class);
+				assertThat(webSocketClient.getWebsocketClientSpec().compress()).isFalse();
 			});
 	}
 
@@ -137,7 +143,8 @@ public class GatewayAutoConfigurationTests {
 					// greater than integer max value
 					"spring.cloud.gateway.server.webflux.httpclient.max-initial-line-length=2147483647",
 					"spring.cloud.gateway.server.webflux.httpclient.proxy.host=myhost",
-					"spring.cloud.gateway.server.webflux.httpclient.websocket.max-frame-payload-length=1024")
+					"spring.cloud.gateway.server.webflux.httpclient.websocket.max-frame-payload-length=1024",
+					"spring.cloud.gateway.server.webflux.httpclient.websocket.compress=true")
 			.run(context -> {
 				assertThat(context).hasSingleBean(HttpClient.class);
 				HttpClient httpClient = context.getBean(HttpClient.class);
@@ -172,9 +179,11 @@ public class GatewayAutoConfigurationTests {
 					.getBean(ReactorNettyRequestUpgradeStrategy.class);
 				assertThat(upgradeStrategy.getWebsocketServerSpec().maxFramePayloadLength()).isEqualTo(1024);
 				assertThat(upgradeStrategy.getWebsocketServerSpec().handlePing()).isTrue();
+				assertThat(upgradeStrategy.getWebsocketServerSpec().compress()).isTrue();
 				assertThat(context).hasSingleBean(ReactorNettyWebSocketClient.class);
 				ReactorNettyWebSocketClient webSocketClient = context.getBean(ReactorNettyWebSocketClient.class);
 				assertThat(webSocketClient.getWebsocketClientSpec().maxFramePayloadLength()).isEqualTo(1024);
+				assertThat(webSocketClient.getWebsocketClientSpec().compress()).isTrue();
 				HttpClientCustomizedConfig config = context.getBean(HttpClientCustomizedConfig.class);
 				assertThat(config.called.get()).isTrue();
 			});
