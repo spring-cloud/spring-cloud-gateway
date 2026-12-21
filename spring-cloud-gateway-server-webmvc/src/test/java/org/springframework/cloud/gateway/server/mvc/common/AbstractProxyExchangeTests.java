@@ -28,6 +28,7 @@ import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIOException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -38,6 +39,21 @@ import static org.mockito.Mockito.when;
  * @author Jens Mallien
  */
 public class AbstractProxyExchangeTests {
+
+	@Test
+	public void copyResponseBodyPreservesStreamingReadFailureForSubclasses() throws IOException {
+		MockClientHttpResponse upstream = new MockClientHttpResponse(new byte[0], 200);
+		upstream.getHeaders().setContentType(MediaType.TEXT_EVENT_STREAM);
+
+		InputStream input = mock(InputStream.class);
+		IOException failure = new IOException("Connection reset by peer");
+		when(input.read(any(byte[].class))).thenReturn(1).thenThrow(failure);
+
+		assertThatIOException()
+			.isThrownBy(
+					() -> new TestProxyExchange().copyResponseBody(upstream, input, OutputStream.nullOutputStream()))
+			.isSameAs(failure);
+	}
 
 	@Test
 	public void copyResponseBodyForJson() throws IOException {

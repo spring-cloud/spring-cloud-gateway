@@ -16,12 +16,14 @@
 
 package org.springframework.cloud.gateway.server.mvc.common;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Objects;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
@@ -30,12 +32,55 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.util.StreamUtils;
 
+/**
+ * Common response body handling for servlet proxy exchanges.
+ *
+ * @author hjosugi
+ */
 public abstract class AbstractProxyExchange implements ProxyExchange {
 
 	private final GatewayMvcProperties properties;
 
 	protected AbstractProxyExchange(GatewayMvcProperties properties) {
 		this.properties = properties;
+	}
+
+	/**
+	 * Copy the upstream response body to the downstream response, then close the upstream
+	 * response.
+	 * <p>
+	 * If reading a streaming response fails after the downstream response has been
+	 * committed, the failure is rethrown as an {@link UpstreamResponseReadException} so
+	 * that exception handlers can tell it apart from a disconnected client. Any other
+	 * failure is rethrown unchanged.
+	 * @param clientResponse the upstream response
+	 * @param inputStream the response body, possibly replaced by a filter
+	 * @param response the downstream response
+	 * @throws UpstreamResponseReadException if reading a streaming response fails after
+	 * the downstream response has been committed
+	 * @throws IOException if any other I/O failure occurs
+	 */
+	protected void writeResponseBody(ClientHttpResponse clientResponse, InputStream inputStream,
+			HttpServletResponse response) throws IOException {
+		IOException failure = null;
+		InputStream body = inputStream;
+
+		try {
+			if (isStreamingResponse(clientResponse)) {
+				body = new StreamingInputStream(inputStream);
+			}
+			copyResponseBody(clientResponse, body, response.getOutputStream());
+		}
+		catch (IOException ex) {
+			failure = ex;
+			if (body instanceof StreamingInputStream stream && stream.readFailure == ex && response.isCommitted()) {
+				throw new UpstreamResponseReadException(ex);
+			}
+			throw ex;
+		}
+		finally {
+			closeResponse(clientResponse, inputStream, failure);
+		}
 	}
 
 	protected int copyResponseBody(ClientHttpResponse clientResponse, InputStream inputStream,
@@ -46,7 +91,7 @@ public abstract class AbstractProxyExchange implements ProxyExchange {
 
 		int transferredBytes;
 
-		if (isStreamingMediaType(properties.getStreamingMediaTypes(), clientResponse.getHeaders().getContentType())) {
+		if (isStreamingResponse(clientResponse)) {
 			transferredBytes = copyResponseBodyWithFlushing(inputStream, outputStream);
 		}
 		else {
@@ -110,6 +155,30 @@ public abstract class AbstractProxyExchange implements ProxyExchange {
 		outputStream.flush();
 
 		return totalReadBytes;
+	}
+
+	// Records a failed read of the upstream body so that writeResponseBody can tell it
+	// apart from a failed write to the client. The exception is rethrown unchanged, so
+	// subclasses that override copyResponseBody still see the original IOException.
+	private static final class StreamingInputStream extends FilterInputStream {
+
+		private @Nullable IOException readFailure;
+
+		StreamingInputStream(InputStream inputStream) {
+			super(inputStream);
+		}
+
+		@Override
+		public int read(byte[] buffer) throws IOException {
+			try {
+				return this.in.read(buffer);
+			}
+			catch (IOException ex) {
+				this.readFailure = ex;
+				throw ex;
+			}
+		}
+
 	}
 
 }
