@@ -452,6 +452,13 @@
       "type": "java.lang.Boolean",
       "description": "Enables the gateway path tag provider.",
       "defaultValue": "false"
+    },
+    {
+      "name": "spring.cloud.gateway.server.webflux.httpclient.pool.eviction-interval",
+      "type": "java.time.Duration",
+      "sourceType": "org.springframework.cloud.gateway.config.HttpClientProperties$Pool",
+      "description": "Perform regular eviction checks in the background at a specified interval. Disabled by default (`Duration.ZERO`).",
+      "defaultValue": "0"
     }
   ]
 }
