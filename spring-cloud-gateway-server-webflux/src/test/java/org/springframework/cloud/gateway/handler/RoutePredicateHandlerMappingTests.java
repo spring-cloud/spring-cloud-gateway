@@ -28,6 +28,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.gateway.config.GlobalCorsProperties;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.http.server.reactive.observation.ServerRequestObservationContext;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.web.server.ServerWebExchange;
 
@@ -95,6 +98,44 @@ public class RoutePredicateHandlerMappingTests {
 
 		assertThat(capturedOutput.getOut().contains("Error applying predicate for route: routeFail")).isTrue();
 		assertThat(capturedOutput.getOut().contains("java.lang.IllegalStateException: boom2")).isTrue();
+	}
+
+	@Test
+	public void matchedRouteIdIsSetAsObservationPathPattern() {
+		Route route = Route.async().id("users").uri("http://localhost").predicate(swe -> true).build();
+		RoutePredicateHandlerMapping mapping = new RoutePredicateHandlerMapping(
+				Mockito.mock(FilteringWebHandler.class), () -> Flux.just(route),
+				new GlobalCorsProperties(), new MockEnvironment());
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/users/42"));
+		ServerRequestObservationContext context = new ServerRequestObservationContext(exchange.getRequest(),
+				exchange.getResponse(), exchange.getAttributes());
+		exchange.getAttributes()
+			.put(ServerRequestObservationContext.CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE, context);
+
+		StepVerifier.create(mapping.getHandlerInternal(exchange)).expectNextCount(1).verifyComplete();
+
+		assertThat(context.getPathPattern()).isEqualTo("users");
+	}
+
+	@Test
+	public void generatedRouteIdIsNotSetAsObservationPathPattern() {
+		Route route = Route.async()
+			.id("123e4567-e89b-12d3-a456-426614174000")
+			.uri("http://localhost")
+			.predicate(swe -> true)
+			.build();
+		RoutePredicateHandlerMapping mapping = new RoutePredicateHandlerMapping(
+				Mockito.mock(FilteringWebHandler.class), () -> Flux.just(route),
+				new GlobalCorsProperties(), new MockEnvironment());
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/users/42"));
+		ServerRequestObservationContext context = new ServerRequestObservationContext(exchange.getRequest(),
+				exchange.getResponse(), exchange.getAttributes());
+		exchange.getAttributes()
+			.put(ServerRequestObservationContext.CURRENT_OBSERVATION_CONTEXT_ATTRIBUTE, context);
+
+		StepVerifier.create(mapping.getHandlerInternal(exchange)).expectNextCount(1).verifyComplete();
+
+		assertThat(context.getPathPattern()).isNull();
 	}
 
 	boolean boom1() {
