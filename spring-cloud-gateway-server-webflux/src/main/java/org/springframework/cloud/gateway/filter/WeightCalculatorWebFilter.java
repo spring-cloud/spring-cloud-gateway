@@ -17,15 +17,17 @@
 package org.springframework.cloud.gateway.filter;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.apache.commons.logging.Log;
@@ -36,8 +38,10 @@ import reactor.core.publisher.Mono;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.gateway.event.PredicateArgsEvent;
 import org.springframework.cloud.gateway.event.RefreshRoutesEvent;
+import org.springframework.cloud.gateway.event.RefreshRoutesResultEvent;
 import org.springframework.cloud.gateway.event.RouteDeletedEvent;
 import org.springframework.cloud.gateway.event.WeightDefinedEvent;
+import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.support.ConfigurationService;
 import org.springframework.cloud.gateway.support.WeightConfig;
@@ -55,6 +59,7 @@ import static org.springframework.cloud.gateway.support.ServerWebExchangeUtils.W
 /**
  * @author Spencer Gibb
  * @author Alexey Nakidkin
+ * @author fudian
  */
 public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartApplicationListener {
 
@@ -73,9 +78,11 @@ public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartAppli
 
 	private int order = WEIGHT_CALC_FILTER_ORDER;
 
-	private Map<String, GroupWeightConfig> groupWeights = new ConcurrentHashMap<>();
+	private final Map<String, GroupWeightConfig> groupWeights = new ConcurrentHashMap<>();
 
 	private final AtomicBoolean routeLocatorInitialized = new AtomicBoolean();
+
+	private volatile boolean hasWeightPredicates;
 
 	public WeightCalculatorWebFilter(ObjectProvider<RouteLocator> routeLocator,
 			ConfigurationService configurationService) {
@@ -122,7 +129,8 @@ public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartAppli
 				// from actuator or custom call
 				RouteDeletedEvent.class.isAssignableFrom(eventType) ||
 				// force initialization
-				RefreshRoutesEvent.class.isAssignableFrom(eventType);
+				RefreshRoutesEvent.class.isAssignableFrom(eventType)
+				|| RefreshRoutesResultEvent.class.isAssignableFrom(eventType);
 	}
 
 	@Override
@@ -138,8 +146,15 @@ public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartAppli
 		else if (event instanceof WeightDefinedEvent) {
 			addWeightConfig(((WeightDefinedEvent) event).getWeightConfig());
 		}
-		else if (event instanceof RouteDeletedEvent) {
-			removeWeightConfig(((RouteDeletedEvent) event).getRouteId());
+		else if (event instanceof RouteDeletedEvent deleted) {
+			log.trace(LogMessage.format("Removing weight config for route %s", deleted.getRouteId()));
+			removeWeightConfigs(deleted.getRouteId()::equals);
+		}
+		else if (event instanceof RefreshRoutesResultEvent result && hasWeightPredicates && routeLocator != null
+				&& (result.isSuccess() || routeLocatorInitialized.get())) {
+			routeLocator.ifAvailable(locator -> locator.getRoutes()
+				.collectList()
+				.subscribe(this::refreshWeights, error -> log.error("Failed to refresh route weights", error)));
 		}
 		else if (event instanceof RefreshRoutesEvent && routeLocator != null) {
 			// forces initialization
@@ -176,68 +191,61 @@ public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartAppli
 	}
 
 	/* for testing */ void addWeightConfig(WeightConfig weightConfig) {
-		String group = weightConfig.getGroup();
-		GroupWeightConfig config;
-		// only create new GroupWeightConfig rather than modify
-		// and put at end of calculations. This avoids concurency problems
-		// later during filter execution.
-		if (groupWeights.containsKey(group)) {
-			config = new GroupWeightConfig(groupWeights.get(group));
+		hasWeightPredicates = true;
+		addWeightConfig(weightConfig.getRouteId(), weightConfig);
+	}
+
+	private void refreshWeights(List<Route> routes) {
+		Set<String> routeIds = new HashSet<>();
+		for (Route route : routes) {
+			routeIds.add(route.getId());
+			route.getPredicate().accept(predicate -> {
+				if (predicate.getConfig() instanceof WeightConfig weight) {
+					addWeightConfig(route.getId(), weight);
+				}
+			});
 		}
-		else {
-			config = new GroupWeightConfig(group);
-		}
+		removeWeightConfigs(id -> !routeIds.contains(id));
+	}
 
-		config.weights.put(weightConfig.getRouteId(), weightConfig.getWeight());
+	private void addWeightConfig(String routeId, WeightConfig weightConfig) {
+		groupWeights.compute(weightConfig.getGroup(), (group, current) -> {
+			if (current != null && Objects.equals(current.weights.get(routeId), weightConfig.getWeight())) {
+				return current;
+			}
+			GroupWeightConfig config = current == null ? new GroupWeightConfig(group) : new GroupWeightConfig(current);
+			config.weights.put(routeId, weightConfig.getWeight());
+			return recalculate(config);
+		});
+	}
 
-		// recalculate
+	private void removeWeightConfigs(Predicate<String> shouldRemove) {
+		groupWeights.keySet().forEach(group -> groupWeights.computeIfPresent(group, (key, current) -> {
+			if (current.weights.keySet().stream().noneMatch(shouldRemove)) {
+				return current;
+			}
+			GroupWeightConfig config = new GroupWeightConfig(current);
+			config.weights.keySet().removeIf(shouldRemove);
+			return config.weights.isEmpty() ? null : recalculate(config);
+		}));
+	}
 
-		// normalize weights
-		int weightsSum = 0;
-
-		for (Integer weight : config.weights.values()) {
-			weightsSum += weight;
-		}
-
-		final AtomicInteger index = new AtomicInteger(0);
+	private GroupWeightConfig recalculate(GroupWeightConfig config) {
+		int weightsSum = config.weights.values().stream().mapToInt(Integer::intValue).sum();
+		config.ranges.add(0.0);
 		for (Map.Entry<String, Integer> entry : config.weights.entrySet()) {
 			String routeId = entry.getKey();
-			Integer weight = entry.getValue();
-			Double nomalizedWeight = weight / (double) weightsSum;
-			config.normalizedWeights.put(routeId, nomalizedWeight);
-
-			// recalculate rangeIndexes
-			config.rangeIndexes.put(index.getAndIncrement(), routeId);
-		}
-
-		// TODO: calculate ranges
-		config.ranges.clear();
-
-		config.ranges.add(0.0);
-
-		List<Double> values = new ArrayList<>(config.normalizedWeights.values());
-		for (int i = 0; i < values.size(); i++) {
-			Double currentWeight = values.get(i);
-			Double previousRange = config.ranges.get(i);
-			Double range = previousRange + currentWeight;
-			config.ranges.add(range);
+			double normalizedWeight = entry.getValue() / (double) weightsSum;
+			config.normalizedWeights.put(routeId, normalizedWeight);
+			int index = config.rangeIndexes.size();
+			config.rangeIndexes.put(index, routeId);
+			config.ranges.add(config.ranges.get(index) + normalizedWeight);
 		}
 
 		if (log.isTraceEnabled()) {
 			log.trace("Recalculated group weight config " + config);
 		}
-		// only update after all calculations
-		groupWeights.put(group, config);
-	}
-
-	private void removeWeightConfig(String routeId) {
-		log.trace(LogMessage.format("Removing weight config for route %s", routeId));
-		groupWeights.forEach((group, weightConfig) -> {
-			if (weightConfig.normalizedWeights.containsKey(routeId)) {
-				weightConfig.normalizedWeights.remove(routeId);
-				weightConfig.weights.remove(routeId);
-			}
-		});
+		return config;
 	}
 
 	/* for testing */ Map<String, GroupWeightConfig> getGroupWeights() {
@@ -303,8 +311,6 @@ public class WeightCalculatorWebFilter implements WebFilter, Ordered, SmartAppli
 		GroupWeightConfig(GroupWeightConfig other) {
 			this.group = other.group;
 			this.weights = new LinkedHashMap<>(other.weights);
-			this.normalizedWeights = new LinkedHashMap<>(other.normalizedWeights);
-			this.rangeIndexes = new LinkedHashMap<>(other.rangeIndexes);
 		}
 
 		@Override
