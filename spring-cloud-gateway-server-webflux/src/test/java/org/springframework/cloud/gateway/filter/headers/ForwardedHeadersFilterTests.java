@@ -95,7 +95,8 @@ public class ForwardedHeadersFilterTests {
 	@ParameterizedTest
 	@ValueSource(strings = { "victim;for=1.2.3.4", "victim, for=1.2.3.4", "victim;for=1.2.3.4:80", "host=x" })
 	public void hostHeaderCannotInjectForwardedParameters(String hostHeader) throws UnknownHostException {
-		MockServerHttpRequest request = MockServerHttpRequest.get("http://localhost/get")
+		// the request URI has no host, so the filter falls back to the Host header
+		MockServerHttpRequest request = MockServerHttpRequest.get("/get")
 			.remoteAddress(new InetSocketAddress(InetAddress.getByName("10.0.0.1"), 80))
 			.header(HttpHeaders.HOST, hostHeader)
 			.build();
