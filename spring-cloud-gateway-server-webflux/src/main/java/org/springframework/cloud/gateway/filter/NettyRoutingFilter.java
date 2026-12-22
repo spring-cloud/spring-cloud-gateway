@@ -302,7 +302,13 @@ public class NettyRoutingFilter implements GlobalFilter, Ordered {
 		catch (NumberFormatException e) {
 			// ignore number format and use global default
 		}
-		return properties.getResponseTimeout();
+		Duration responseTimeout = properties.getResponseTimeout();
+		if (responseTimeout != null && responseTimeout.isNegative()) {
+			// a negative global value disables the timeout, like a negative per-route
+			// value; unlike removing the property, it can also be applied on refresh
+			return null;
+		}
+		return responseTimeout;
 	}
 
 	static @Nullable Long getLong(Object responseTimeoutAttr) {
