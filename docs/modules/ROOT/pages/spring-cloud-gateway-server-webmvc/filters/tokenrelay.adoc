@@ -108,3 +108,40 @@ NOTE: The Token Relay filter will only work if the proper `spring.security.oauth
 NOTE: The default implementation used by the Token Relay filter
 uses an in-memory data store.  You will need to provide your own implementation `OAuth2AuthorizedClientService`
 if you need a more robust solution.
+
+[[token-relay-refresh-clock-skew]]
+== Refreshing Access Tokens Early
+
+The Token Relay filter gets the access token from the `OAuth2AuthorizedClientManager` bean.
+When the access token has a refresh token, that manager refreshes the access token before it expires.
+By default, Spring Security refreshes an access token when it expires within the next 60 seconds.
+If your authorization server issues short-lived access tokens, for example ones that expire after 60 seconds, the token is refreshed on every request.
+
+To change how early the token is refreshed, define your own `OAuth2AuthorizedClientManager` bean and set the `clockSkew` of the refresh token grant, as the following example shows:
+
+.TokenRelayConfiguration.java
+[source,java]
+----
+@Configuration
+public class TokenRelayConfiguration {
+
+    @Bean
+    public OAuth2AuthorizedClientManager authorizedClientManager(
+            ClientRegistrationRepository clientRegistrationRepository,
+            OAuth2AuthorizedClientRepository authorizedClientRepository) {
+        OAuth2AuthorizedClientProvider authorizedClientProvider = OAuth2AuthorizedClientProviderBuilder.builder()
+            .authorizationCode()
+            .refreshToken(refreshToken -> refreshToken.clockSkew(Duration.ofSeconds(5)))
+            .clientCredentials()
+            .build();
+        DefaultOAuth2AuthorizedClientManager authorizedClientManager = new DefaultOAuth2AuthorizedClientManager(
+                clientRegistrationRepository, authorizedClientRepository);
+        authorizedClientManager.setAuthorizedClientProvider(authorizedClientProvider);
+        return authorizedClientManager;
+    }
+
+}
+----
+
+This bean replaces the `OAuth2AuthorizedClientManager` that Spring Boot configures, so include every grant type your routes use.
+See https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorized-clients.html[Authorized Client Features] in the Spring Security reference for more details.
