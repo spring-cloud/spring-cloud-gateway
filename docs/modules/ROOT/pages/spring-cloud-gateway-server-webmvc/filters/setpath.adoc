@@ -40,7 +40,7 @@ class RouteConfiguration {
         return route("setpath_route")
             .GET("/red/{segment}", http())
             .before(uri("https://example.org"))
-            .before(setPath("/{segment"))
+            .before(setPath("/{segment}"))
             .build();
     }
 }
