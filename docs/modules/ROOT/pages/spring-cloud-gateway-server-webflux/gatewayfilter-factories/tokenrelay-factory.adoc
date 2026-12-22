@@ -104,4 +104,39 @@ NOTE: The default implementation of `ReactiveOAuth2AuthorizedClientService` used
 uses an in-memory data store.  You will need to provide your own implementation `ReactiveOAuth2AuthorizedClientService`
 if you need a more robust solution.
 
+[[token-relay-refresh-clock-skew]]
+== Refreshing Access Tokens Early
 
+The `TokenRelay` `GatewayFilter` gets the access token from the `ReactiveOAuth2AuthorizedClientManager` bean.
+When the access token has a refresh token, that manager refreshes the access token before it expires.
+By default, Spring Security refreshes an access token when it expires within the next 60 seconds.
+If your authorization server issues short-lived access tokens, for example ones that expire after 60 seconds, the token is refreshed on every request.
+
+To change how early the token is refreshed, define your own `ReactiveOAuth2AuthorizedClientManager` bean and set the `clockSkew` of the refresh token grant, as the following example shows:
+
+.TokenRelayConfiguration.java
+[source,java]
+----
+@Configuration
+public class TokenRelayConfiguration {
+
+    @Bean
+    public ReactiveOAuth2AuthorizedClientManager authorizedClientManager(
+            ReactiveClientRegistrationRepository clientRegistrationRepository,
+            ServerOAuth2AuthorizedClientRepository authorizedClientRepository) {
+        ReactiveOAuth2AuthorizedClientProvider authorizedClientProvider = ReactiveOAuth2AuthorizedClientProviderBuilder.builder()
+            .authorizationCode()
+            .refreshToken(refreshToken -> refreshToken.clockSkew(Duration.ofSeconds(5)))
+            .clientCredentials()
+            .build();
+        DefaultReactiveOAuth2AuthorizedClientManager authorizedClientManager = new DefaultReactiveOAuth2AuthorizedClientManager(
+                clientRegistrationRepository, authorizedClientRepository);
+        authorizedClientManager.setAuthorizedClientProvider(authorizedClientProvider);
+        return authorizedClientManager;
+    }
+
+}
+----
+
+This bean replaces the `ReactiveOAuth2AuthorizedClientManager` that Spring Boot configures, so include every grant type your routes use.
+See https://docs.spring.io/spring-security/reference/reactive/oauth2/client/authorized-clients.html[Authorized Client Features] in the Spring Security reference for more details.
