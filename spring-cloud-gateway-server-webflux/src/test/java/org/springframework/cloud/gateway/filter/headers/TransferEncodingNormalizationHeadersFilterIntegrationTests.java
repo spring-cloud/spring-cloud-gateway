@@ -91,19 +91,12 @@ public class TransferEncodingNormalizationHeadersFilterIntegrationTests {
 	}
 
 	private String execute(String target, int port, String payload) throws IOException {
-		final Socket socket = new Socket(target, port);
-
-		final OutputStream out = socket.getOutputStream();
-		final BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-
-		out.write(payload.getBytes(StandardCharsets.UTF_8));
-
-		final String headResponse = in.readLine();
-
-		out.close();
-		in.close();
-
-		return headResponse;
+		try (Socket socket = new Socket(target, port)) {
+			OutputStream out = socket.getOutputStream();
+			BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+			out.write(payload.getBytes(StandardCharsets.UTF_8));
+			return in.readLine();
+		}
 	}
 
 	@EnableAutoConfiguration
