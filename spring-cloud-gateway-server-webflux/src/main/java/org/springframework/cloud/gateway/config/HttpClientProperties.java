@@ -39,7 +39,7 @@ public class HttpClientProperties {
 	/** The connect timeout in millis, the default is 30s. */
 	private Integer connectTimeout;
 
-	/** The response timeout. */
+	/** The response timeout. A negative value disables the response timeout. */
 	private Duration responseTimeout;
 
 	/** The max response header size. */

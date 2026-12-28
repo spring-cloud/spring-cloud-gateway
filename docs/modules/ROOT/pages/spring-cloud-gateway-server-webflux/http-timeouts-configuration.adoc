@@ -20,6 +20,9 @@ spring:
         response-timeout: 5s
 ----
 
+A negative global `response-timeout`, such as `-1ms`, disables the response timeout for all routes.
+Unlike removing the property, a negative value also takes effect when the configuration is refreshed, for example through `/actuator/refresh`.
+
 [[per-route-timeouts]]
 == Per-route timeouts
 To configure per-route timeouts: +
