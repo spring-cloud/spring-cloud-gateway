@@ -61,7 +61,7 @@ public abstract class FrameworkRetryFilterFunctions {
 			RetryFilterFunctions.RetryConfig config) {
 		validate(config);
 		return (request, next) -> {
-			CompositeRetryPolicy compositeRetryPolicy = new CompositeRetryPolicy(config);
+			CompositeRetryPolicy compositeRetryPolicy = new CompositeRetryPolicy(config, request.method());
 
 			RetryTemplate retryTemplate = new RetryTemplate();
 			retryTemplate.setRetryPolicy(compositeRetryPolicy);
@@ -124,12 +124,15 @@ public abstract class FrameworkRetryFilterFunctions {
 
 		private final RetryFilterFunctions.RetryConfig config;
 
+		private final HttpMethod method;
+
 		private int attemptCount = 0;
 
 		private final BackOff backOff;
 
-		CompositeRetryPolicy(RetryFilterFunctions.RetryConfig config) {
+		CompositeRetryPolicy(RetryFilterFunctions.RetryConfig config, HttpMethod method) {
 			this.config = config;
+			this.method = method;
 			this.backOff = config.getBackoff() != null ? createBackOff(config.getBackoff())
 					: RetryPolicy.withDefaults().getBackOff();
 		}
@@ -169,8 +172,9 @@ public abstract class FrameworkRetryFilterFunctions {
 						&& isRetryableMethod(retryException.getRequest().method(), config);
 			}
 			else {
-				// Check exception-based retry
-				shouldRetry = config.getExceptions()
+				// Check exception-based retry. The downstream service may have processed the
+				// request before the exception occurred, so only retry configured methods.
+				shouldRetry = isRetryableMethod(this.method, config) && config.getExceptions()
 					.stream()
 					.anyMatch(exceptionClass -> exceptionClass.isInstance(throwable));
 			}
