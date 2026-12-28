@@ -34,9 +34,12 @@ import org.springframework.boot.restclient.autoconfigure.RestClientAutoConfigura
 import org.springframework.boot.restclient.autoconfigure.RestTemplateAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcCorsConfigurer;
 import org.springframework.cloud.gateway.server.mvc.filter.FilterAutoConfiguration;
 import org.springframework.cloud.gateway.server.mvc.filter.FormFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.ForwardedRequestHeadersFilter;
+import org.springframework.cloud.gateway.server.mvc.filter.GatewayCorsFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.RemoveContentLengthRequestHeadersFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.RemoveForwardedRequestHeadersFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.RemoveHopByHopRequestHeadersFilter;
@@ -50,6 +53,8 @@ import org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctionAutoC
 import org.springframework.cloud.gateway.server.mvc.predicate.PredicateAutoConfiguration;
 import org.springframework.cloud.loadbalancer.annotation.LoadBalancerClient;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -222,6 +227,88 @@ public class GatewayServerMvcAutoConfigurationTests {
 					.hasSingleBean(XForwardedRequestHeadersFilter.class)
 					.doesNotHaveBean(RemoveForwardedRequestHeadersFilter.class)
 					.doesNotHaveBean(RemoveXForwardedRequestHeadersFilter.class);
+			});
+	}
+
+	@Test
+	void corsFilterAddedButDisabledWhenNoCorsRulesConfigured() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(FilterAutoConfiguration.class, PredicateAutoConfiguration.class,
+					HandlerFunctionAutoConfiguration.class, GatewayServerMvcAutoConfiguration.class,
+					HttpClientAutoConfiguration.class, RestTemplateAutoConfiguration.class,
+					RestClientAutoConfiguration.class, SslAutoConfiguration.class))
+			.run(context -> {
+				assertThat(context).hasBean("gatewayCorsFilter");
+				FilterRegistrationBean<?> registration = context.getBean("gatewayCorsFilter",
+						FilterRegistrationBean.class);
+				assertThat(registration.getFilter()).isInstanceOf(GatewayCorsFilter.class);
+				assertThat(registration.getOrder())
+					.isEqualTo(GatewayServerMvcAutoConfiguration.DEFAULT_CORS_FILTER_ORDER);
+				assertThat(registration.isEnabled()).isFalse();
+			});
+	}
+
+	@Test
+	void corsFilterEnabledWhenConfigurerConfigured() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(FilterAutoConfiguration.class, PredicateAutoConfiguration.class,
+					HandlerFunctionAutoConfiguration.class, GatewayServerMvcAutoConfiguration.class,
+					HttpClientAutoConfiguration.class, RestTemplateAutoConfiguration.class,
+					RestClientAutoConfiguration.class, SslAutoConfiguration.class))
+			.withBean(GatewayMvcCorsConfigurer.class,
+					() -> registry -> registry.addMapping("/api/**").allowedOrigins("https://domain.com"))
+			.run(context -> {
+				assertThat(context).hasBean("gatewayCorsFilter");
+				FilterRegistrationBean<?> registration = context.getBean("gatewayCorsFilter",
+						FilterRegistrationBean.class);
+				assertThat(registration.getFilter()).isInstanceOf(GatewayCorsFilter.class);
+				assertThat(registration.getOrder())
+					.isEqualTo(GatewayServerMvcAutoConfiguration.DEFAULT_CORS_FILTER_ORDER);
+				assertThat(registration.isEnabled()).isTrue();
+			});
+	}
+
+	@Test
+	void corsFilterEnabledWhenRouteMetadataConfigured() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(FilterAutoConfiguration.class, PredicateAutoConfiguration.class,
+					HandlerFunctionAutoConfiguration.class, GatewayServerMvcAutoConfiguration.class,
+					HttpClientAutoConfiguration.class, RestTemplateAutoConfiguration.class,
+					RestClientAutoConfiguration.class, SslAutoConfiguration.class))
+			.withPropertyValues("spring.cloud.gateway.server.webmvc.routes[0].id=cors_route",
+					"spring.cloud.gateway.server.webmvc.routes[0].uri=https://example.org",
+					"spring.cloud.gateway.server.webmvc.routes[0].predicates[0]=Path=/cors/**",
+					"spring.cloud.gateway.server.webmvc.routes[0].metadata.cors.allowedOrigins=https://domain.com")
+			.run(context -> {
+				assertThat(context).hasBean("gatewayCorsFilter");
+				FilterRegistrationBean<?> registration = context.getBean("gatewayCorsFilter",
+						FilterRegistrationBean.class);
+				assertThat(registration.isEnabled()).isTrue();
+			});
+	}
+
+	@Test
+	void corsFilterNotAddedWhenPropertiesDisabled() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(FilterAutoConfiguration.class, PredicateAutoConfiguration.class,
+					HandlerFunctionAutoConfiguration.class, GatewayServerMvcAutoConfiguration.class,
+					HttpClientAutoConfiguration.class, RestTemplateAutoConfiguration.class,
+					RestClientAutoConfiguration.class, SslAutoConfiguration.class))
+			.withPropertyValues("spring.cloud.gateway.server.webmvc.cors.enabled=false")
+			.run(context -> assertThat(context).doesNotHaveBean("gatewayCorsFilter"));
+	}
+
+	@Test
+	void corsFilterBacksOffWhenCustomCorsFilterPresent() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(FilterAutoConfiguration.class, PredicateAutoConfiguration.class,
+					HandlerFunctionAutoConfiguration.class, GatewayServerMvcAutoConfiguration.class,
+					HttpClientAutoConfiguration.class, RestTemplateAutoConfiguration.class,
+					RestClientAutoConfiguration.class, SslAutoConfiguration.class))
+			.withBean(CorsFilter.class, () -> new CorsFilter(new UrlBasedCorsConfigurationSource()))
+			.run(context -> {
+				assertThat(context).hasSingleBean(CorsFilter.class);
+				assertThat(context).doesNotHaveBean("gatewayCorsFilter");
 			});
 	}
 

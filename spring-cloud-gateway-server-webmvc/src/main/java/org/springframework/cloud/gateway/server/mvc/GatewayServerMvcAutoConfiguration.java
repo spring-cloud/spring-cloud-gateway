@@ -32,9 +32,13 @@ import org.springframework.boot.http.client.autoconfigure.imperative.ImperativeH
 import org.springframework.boot.restclient.RestClientCustomizer;
 import org.springframework.boot.restclient.autoconfigure.RestClientAutoConfiguration;
 import org.springframework.boot.restclient.autoconfigure.RestTemplateAutoConfiguration;
+import org.springframework.boot.servlet.filter.OrderedFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties.Apiversion;
 import org.springframework.cloud.gateway.server.mvc.common.ArgumentSupplierBeanPostProcessor;
+import org.springframework.cloud.gateway.server.mvc.config.GatewayCorsConfigurationSourceBuilder;
+import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcCorsConfigurer;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcPropertiesBeanDefinitionRegistrar;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcRuntimeHintsProcessor;
@@ -43,6 +47,7 @@ import org.springframework.cloud.gateway.server.mvc.filter.FilterAutoConfigurati
 import org.springframework.cloud.gateway.server.mvc.filter.FilterBeanFactoryDiscoverer;
 import org.springframework.cloud.gateway.server.mvc.filter.FormFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.ForwardedRequestHeadersFilter;
+import org.springframework.cloud.gateway.server.mvc.filter.GatewayCorsFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.RequestHttpHeadersFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.ResponseHttpHeadersFilter;
 import org.springframework.cloud.gateway.server.mvc.filter.RemoveContentLengthRequestHeadersFilter;
@@ -76,6 +81,8 @@ import org.springframework.util.ClassUtils;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 import org.springframework.web.servlet.config.annotation.ApiVersionConfigurer;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -91,6 +98,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @ConditionalOnProperty(name = GatewayMvcProperties.PREFIX + ".enabled", matchIfMissing = true)
 @Import(GatewayMvcPropertiesBeanDefinitionRegistrar.class)
 public class GatewayServerMvcAutoConfiguration {
+
+	/**
+	 * Default order for the Gateway MVC CORS filter. Matches
+	 * {@code SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1} (-101) so CORS requests
+	 * are processed before Spring Security filters without requiring a compile-time
+	 * dependency on Spring Security.
+	 */
+	public static final int DEFAULT_CORS_FILTER_ORDER = OrderedFilter.REQUEST_WRAPPER_FILTER_MAX_ORDER - 101;
 
 	@Bean
 	public static ArgumentSupplierBeanPostProcessor argumentSupplierBeanPostProcessor(
@@ -208,6 +223,20 @@ public class GatewayServerMvcAutoConfiguration {
 			matchIfMissing = true)
 	public WeightCalculatorFilter weightCalculatorFilter() {
 		return new WeightCalculatorFilter();
+	}
+
+	@Bean
+	@ConditionalOnMissingBean(value = CorsFilter.class, name = "gatewayCorsFilter")
+	@ConditionalOnProperty(prefix = GatewayMvcProperties.PREFIX, name = "cors.enabled", matchIfMissing = true)
+	public FilterRegistrationBean<CorsFilter> gatewayCorsFilter(GatewayMvcProperties properties,
+			ObjectProvider<GatewayMvcCorsConfigurer> corsConfigurers) {
+		UrlBasedCorsConfigurationSource corsConfigurationSource = GatewayCorsConfigurationSourceBuilder
+			.build(properties, corsConfigurers.orderedStream().toList());
+		FilterRegistrationBean<CorsFilter> registrationBean = new FilterRegistrationBean<>(
+				new GatewayCorsFilter(corsConfigurationSource));
+		registrationBean.setOrder(DEFAULT_CORS_FILTER_ORDER);
+		registrationBean.setEnabled(!corsConfigurationSource.getCorsConfigurations().isEmpty());
+		return registrationBean;
 	}
 
 	@Bean
