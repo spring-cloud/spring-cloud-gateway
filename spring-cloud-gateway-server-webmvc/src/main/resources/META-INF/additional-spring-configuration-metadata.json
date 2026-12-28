@@ -1,6 +1,12 @@
 {
   "properties": [
     {
+      "name": "spring.cloud.gateway.server.webmvc.cors.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Enables the gateway CORS filter.",
+      "defaultValue": "true"
+    },
+    {
       "name": "spring.cloud.gateway.server.webmvc.form-filter.enabled",
       "type": "java.lang.Boolean",
       "description": "Enables the form-filter.",

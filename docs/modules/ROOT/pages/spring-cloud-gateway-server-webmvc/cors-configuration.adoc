@@ -1,0 +1,134 @@
+[[cors-configuration]]
+= CORS Configuration
+:cors-configuration-docs-uri: https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/web/cors/CorsConfiguration.html
+
+You can configure CORS on a per-route basis in Spring Cloud Gateway Server MVC either via route metadata in configuration properties or programmatically when defining routes with the Java DSL.
+
+[[route-cors-configuration]]
+== Route Metadata CORS Configuration
+
+For routes defined via configuration properties (`routes` or `routes-map`), you can apply CORS configuration under the route's `metadata.cors` key.
+The supported properties map to {cors-configuration-docs-uri}[Spring Framework `CorsConfiguration`].
+
+NOTE: If no `Path` predicate is present on the route, `/**` is used as the default path pattern.
+When a `Path` predicate defines multiple patterns (for example, `Path=/service-a/**,/service-b/**`), the CORS configuration is registered for every pattern.
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: cors_route
+              uri: https://example.org
+              predicates:
+                - Path=/service/**
+              metadata:
+                cors:
+                  allowedOrigins: "https://domain.com"
+                  allowedMethods:
+                    - GET
+                    - POST
+                  allowedHeaders: "*"
+                  allowCredentials: true
+                  maxAge: 30
+----
+
+[[programmatic-cors-configuration]]
+== Programmatic CORS Configuration (Java DSL)
+
+For routes defined programmatically using `RouterFunction<ServerResponse>` beans, implement `GatewayMvcCorsConfigurer` to register route CORS mappings via `GatewayCorsRegistry`:
+
+.MyGatewayConfig.java
+[source,java]
+----
+import org.springframework.cloud.gateway.server.mvc.config.GatewayCorsRegistry;
+import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcCorsConfigurer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerResponse;
+
+import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
+import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
+import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+
+@Configuration
+public class MyGatewayConfig implements GatewayMvcCorsConfigurer {
+
+    @Bean
+    public RouterFunction<ServerResponse> getRoute() {
+        return route("simple_route").GET("/get", http())
+            .before(uri("https://example.org"))
+            .build();
+    }
+
+    @Override
+    public void addRouteCorsMappings(GatewayCorsRegistry registry) {
+        registry.addMapping("/get")
+            .allowedOrigins("https://domain.com")
+            .allowedMethods("GET", "POST")
+            .allowCredentials(true);
+    }
+
+}
+----
+
+Property-based route CORS configurations and programmatic `GatewayMvcCorsConfigurer` mappings are combined into a single `CorsFilter`.
+Programmatic configurers are applied after property-based routes and honor `@Order` / `Ordered` precedence.
+
+[[cors-filter-ordering-and-customization]]
+== Filter Ordering and Customization
+
+The auto-configured Gateway MVC `GatewayCorsFilter` is registered via a `FilterRegistrationBean` with default order `GatewayServerMvcAutoConfiguration.DEFAULT_CORS_FILTER_ORDER` (`-101`, which corresponds to `SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1`).
+This ensures CORS preflight (`OPTIONS`) requests are handled before Spring Security's filter chain executes.
+
+If no routes define `metadata.cors` and no `GatewayMvcCorsConfigurer` beans register mappings, the `FilterRegistrationBean` is automatically disabled (`enabled=false`) so existing applications remain completely unaffected.
+For paths that do not match any configured Gateway CORS mapping, `GatewayCorsFilter` delegates the request (including preflight `OPTIONS` requests) to the rest of the filter chain so standard Spring MVC CORS (`@CrossOrigin`, `WebMvcConfigurer.addCorsMappings`) or downstream services can handle it.
+
+To disable the auto-configured Gateway CORS filter completely, set:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          cors:
+            enabled: false
+----
+
+The auto-configured `gatewayCorsFilter` also backs off automatically if you define your own `CorsFilter` bean.
+
+[[cors-duplicate-headers]]
+== Avoiding Duplicate CORS Headers
+
+If a downstream service also emits CORS headers (such as `Access-Control-Allow-Origin` or `Access-Control-Allow-Credentials`), browsers may reject the response when duplicate header values are present.
+You can remove downstream CORS headers on the route using the xref:spring-cloud-gateway-server-webmvc/filters/removeresponseheader.adoc[`RemoveResponseHeader`] or xref:spring-cloud-gateway-server-webmvc/filters/deduperesponseheader.adoc[`DedupeResponseHeader`] filter:
+
+.application.yml
+[source,yaml]
+----
+spring:
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: cors_route
+              uri: https://example.org
+              predicates:
+                - Path=/service/**
+              filters:
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+              metadata:
+                cors:
+                  allowedOrigins: "https://domain.com"
+                  allowCredentials: true
+----
