@@ -16,18 +16,35 @@
 
 package org.springframework.cloud.gateway.filter;
 
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
+import org.springframework.cloud.gateway.config.GatewayProperties;
 import org.springframework.cloud.gateway.event.PredicateArgsEvent;
+import org.springframework.cloud.gateway.event.RefreshRoutesEvent;
 import org.springframework.cloud.gateway.event.RouteDeletedEvent;
 import org.springframework.cloud.gateway.filter.WeightCalculatorWebFilter.GroupWeightConfig;
+import org.springframework.cloud.gateway.handler.predicate.PredicateDefinition;
+import org.springframework.cloud.gateway.handler.predicate.WeightRoutePredicateFactory;
+import org.springframework.cloud.gateway.route.CachingRouteLocator;
+import org.springframework.cloud.gateway.route.InMemoryRouteDefinitionRepository;
+import org.springframework.cloud.gateway.route.Route;
+import org.springframework.cloud.gateway.route.RouteDefinition;
+import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
+import org.springframework.cloud.gateway.route.RouteDefinitionRouteLocator;
+import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.support.ConfigurationService;
 import org.springframework.cloud.gateway.support.WeightConfig;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.WebFilterChain;
@@ -128,6 +145,116 @@ public class WeightCalculatorWebFilterTests {
 		GroupWeightConfig groupa = filter.getGroupWeights().get("groupa");
 		assertThat(groupa.normalizedWeights).doesNotContainKey("route3");
 		assertThat(groupa.weights).doesNotContainKey("route3");
+	}
+
+	@Test
+	void recalculatesRemainingWeightsAfterDeletion() {
+		WeightCalculatorWebFilter filter = createFilter();
+		filter.addWeightConfig(new WeightConfig("group", "first", 1));
+		filter.addWeightConfig(new WeightConfig("group", "middle", 6));
+		filter.addWeightConfig(new WeightConfig("group", "last", 3));
+		filter.addWeightConfig(new WeightConfig("other", "independent", 1));
+
+		filter.onApplicationEvent(new RouteDeletedEvent(this, "middle"));
+
+		assertThat(chooseRoutes(filter, 0.2))
+			.containsExactlyInAnyOrderEntriesOf(Map.of("group", "first", "other", "independent"));
+		assertThat(chooseRoutes(filter, 0.25)).containsEntry("group", "last");
+		filter.onApplicationEvent(new RouteDeletedEvent(this, "first"));
+		filter.onApplicationEvent(new RouteDeletedEvent(this, "last"));
+		assertThat(chooseRoutes(filter, 0.5)).containsOnlyKeys("other");
+		assertThat(filter.getGroupWeights()).containsOnlyKeys("other");
+	}
+
+	@Test
+	void refreshDropsRoutesDeletedDirectlyFromRepository() {
+		try (GenericApplicationContext context = new GenericApplicationContext()) {
+			InMemoryRouteDefinitionRepository repository = new InMemoryRouteDefinitionRepository();
+			WeightCalculatorWebFilter filter = createFilter(context, repository);
+
+			repository.save(Mono.just(weightedRoute("first", 8))).block();
+			repository.save(Mono.just(weightedRoute("second", 2))).block();
+			context.publishEvent(new RefreshRoutesEvent(this));
+			assertThat(chooseRoutes(filter, 0.5)).containsEntry("group", "first");
+
+			repository.delete(Mono.just("first")).block();
+			context.publishEvent(new RefreshRoutesEvent(this));
+			assertThat(cachedRouteIds(context)).containsExactly("second");
+			assertThat(chooseRoutes(filter, 0.5)).containsEntry("group", "second");
+		}
+	}
+
+	@Test
+	void weightsFollowTheCacheWhenFullAndScopedRefreshesOverlap() {
+		try (GenericApplicationContext context = new GenericApplicationContext()) {
+			RouteDefinition first = weightedRoute("first", 1);
+			first.setMetadata(Map.of("slot", "blue"));
+			RouteDefinition second = weightedRoute("second", 1);
+			Sinks.Empty<RouteDefinition> pending = Sinks.empty();
+			Queue<Flux<RouteDefinition>> refreshes = new ArrayDeque<>();
+			refreshes.add(Flux.just(first));
+			refreshes.add(Flux.just(first, second).concatWith(pending.asMono()));
+			refreshes.add(Flux.just(first));
+			WeightCalculatorWebFilter filter = createFilter(context, refreshes::remove);
+
+			context.publishEvent(new RefreshRoutesEvent(this));
+			context.publishEvent(new RefreshRoutesEvent(this));
+			context.publishEvent(new RefreshRoutesEvent(this, Map.of("slot", "blue")));
+			assertThat(cachedRouteIds(context)).containsExactly("first");
+			assertThat(chooseRoutes(filter, 0.75)).containsEntry("group", "first");
+
+			pending.tryEmitEmpty().orThrow();
+			assertThat(cachedRouteIds(context)).containsExactly("first", "second");
+			assertThat(chooseRoutes(filter, 0.75)).containsEntry("group", "second");
+		}
+	}
+
+	@Test
+	void failedRefreshKeepsTheCachedWeights() {
+		try (GenericApplicationContext context = new GenericApplicationContext()) {
+			InMemoryRouteDefinitionRepository repository = new InMemoryRouteDefinitionRepository();
+			WeightCalculatorWebFilter filter = createFilter(context, repository);
+			repository.save(Mono.just(weightedRoute("first", 1))).block();
+			context.publishEvent(new RefreshRoutesEvent(this));
+
+			repository.save(Mono.just(weightedRoute("second", 1))).block();
+			repository.save(Mono.just(new RouteDefinition("invalid=http://localhost,Missing=value"))).block();
+			context.publishEvent(new RefreshRoutesEvent(this));
+			assertThat(cachedRouteIds(context)).containsExactly("first");
+			assertThat(chooseRoutes(filter, 0.75)).containsEntry("group", "first");
+		}
+	}
+
+	private WeightCalculatorWebFilter createFilter(GenericApplicationContext context,
+			RouteDefinitionLocator definitions) {
+		ConfigurationService service = new ConfigurationService(context, () -> null, () -> null);
+		service.setApplicationEventPublisher(context);
+		CachingRouteLocator locator = new CachingRouteLocator(new RouteDefinitionRouteLocator(definitions,
+				List.of(new WeightRoutePredicateFactory()), List.of(), new GatewayProperties(), service));
+		locator.setApplicationEventPublisher(context);
+		context.getBeanFactory().registerSingleton("routeLocator", locator);
+		context.refresh();
+		WeightCalculatorWebFilter filter = new WeightCalculatorWebFilter(context.getBeanProvider(RouteLocator.class),
+				service);
+		context.addApplicationListener(filter);
+		return filter;
+	}
+
+	private List<String> cachedRouteIds(GenericApplicationContext context) {
+		return context.getBean(RouteLocator.class).getRoutes().map(Route::getId).collectList().block();
+	}
+
+	private RouteDefinition weightedRoute(String id, int weight) {
+		RouteDefinition route = new RouteDefinition(id + "=http://localhost");
+		route.setPredicates(List.of(new PredicateDefinition("Weight=group," + weight)));
+		return route;
+	}
+
+	private Map<String, String> chooseRoutes(WeightCalculatorWebFilter filter, double value) {
+		filter.setRandomSupplier(() -> value);
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/"));
+		filter.filter(exchange, chain -> Mono.empty()).block();
+		return WeightCalculatorWebFilter.getWeights(exchange);
 	}
 
 	@Test
