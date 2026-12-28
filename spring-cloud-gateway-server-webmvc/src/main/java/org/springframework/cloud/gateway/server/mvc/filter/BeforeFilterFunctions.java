@@ -346,11 +346,13 @@ public abstract class BeforeFilterFunctions {
 
 	public static Function<ServerRequest, ServerRequest> rewriteRequestParameter(String name, String replacement) {
 		return request -> {
-			MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>(request.params());
-			if (queryParams.containsKey(name)) {
-				queryParams.remove(name);
-				queryParams.add(name, replacement);
+			if (!request.params().containsKey(name)) {
+				return request;
 			}
+
+			MultiValueMap<String, String> queryParams = new LinkedMultiValueMap<>(request.params());
+			queryParams.remove(name);
+			queryParams.add(name, replacement);
 
 			MultiValueMap<String, String> encodedQueryParams = MvcUtils.encodeQueryParams(queryParams);
 			URI rewrittenUri = UriComponentsBuilder.fromUri(request.uri())

@@ -179,6 +179,21 @@ class BeforeFilterFunctionsTests {
 	}
 
 	@Test
+	void rewriteRequestParameterDoesNotAddMissingParameter() {
+		MockHttpServletRequest servletRequest = MockMvcRequestBuilders.get("http://localhost/path")
+			.param("baz", "qux")
+			.buildRequest(null);
+
+		ServerRequest request = ServerRequest.create(servletRequest, Collections.emptyList());
+
+		ServerRequest result = BeforeFilterFunctions.rewriteRequestParameter("foo", "replacement").apply(request);
+
+		assertThat(result.param("foo")).isEmpty();
+		assertThat(result.param("baz")).hasValue("qux");
+		assertThat(result.uri()).isEqualTo(request.uri());
+	}
+
+	@Test
 	void stripPrefixWithPort() {
 		MockHttpServletRequest servletRequest = MockMvcRequestBuilders.get("http://localhost:77/depth1/depth2/depth3")
 			.buildRequest(null);
