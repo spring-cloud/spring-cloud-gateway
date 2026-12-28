@@ -87,7 +87,7 @@
 |spring.cloud.gateway.server.webflux.httpclient.max-header-size |  | The max response header size.
 |spring.cloud.gateway.server.webflux.httpclient.max-initial-line-length |  | The max initial line length.
 |spring.cloud.gateway.server.webflux.httpclient.pool.acquire-timeout |  | Only for type FIXED, the maximum time in millis to wait for acquiring.
-|spring.cloud.gateway.server.webflux.httpclient.pool.eviction-interval | `+++0+++` | Perform regular eviction checks in the background at a specified interval. Disabled by default ({@link Duration#ZERO})
+|spring.cloud.gateway.server.webflux.httpclient.pool.eviction-interval | `+++0+++` | Perform regular eviction checks in the background at a specified interval. Disabled by default (`Duration.ZERO`).
 |spring.cloud.gateway.server.webflux.httpclient.pool.leasing-strategy | `+++fifo+++` | Configures the leasing strategy for the pool (fifo or lifo), defaults to FIFO which is Netty's default.
 |spring.cloud.gateway.server.webflux.httpclient.pool.max-connections |  | Only for type FIXED, the maximum number of connections before starting pending acquisition on existing ones.
 |spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time |  | Time in millis after which the channel will be closed. If NULL, there is no max idle time.
@@ -163,6 +163,8 @@
 |spring.cloud.gateway.server.webflux.version.request-param-name |  | The request parameter name used to extract the API Version.
 |spring.cloud.gateway.server.webflux.version.required | `+++false+++` | 
 |spring.cloud.gateway.server.webflux.version.supported-versions |  | 
+|spring.cloud.gateway.server.webflux.websocket.allowed-origin-patterns |  | Origin patterns allowed to open a WebSocket connection in addition to the same origin. Supports patterns such as https&#58;//*.example.com, and "&#42;" allows all origins.
+|spring.cloud.gateway.server.webflux.websocket.allowed-origins |  | Origins allowed to open a WebSocket connection in addition to the same origin. Each value is a specific origin such as https&#58;//example.com, or "&#42;". For wildcard patterns use allowedOriginPatterns. By default, only same-origin handshakes are accepted. An origin is accepted if it matches either allowedOrigins or allowedOriginPatterns.
 |spring.cloud.gateway.server.webflux.x-forwarded.enabled | `+++true+++` | If the XForwardedHeadersFilter is enabled.
 |spring.cloud.gateway.server.webflux.x-forwarded.for-append | `+++true+++` | If appending X-Forwarded-For as a list is enabled.
 |spring.cloud.gateway.server.webflux.x-forwarded.for-enabled | `+++true+++` | If X-Forwarded-For is enabled.

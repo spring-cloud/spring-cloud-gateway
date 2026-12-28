@@ -1580,7 +1580,7 @@
     {
       "name": "spring.cloud.gateway.httpclient.pool.eviction-interval",
       "type": "java.time.Duration",
-      "description": "Perform regular eviction checks in the background at a specified interval. Disabled by default ({@link Duration#ZERO})",
+      "description": "Perform regular eviction checks in the background at a specified interval Disabled by default (`Duration.ZERO`).",
       "sourceType": "org.springframework.cloud.gateway.config.HttpClientProperties$Pool",
       "defaultValue": 0,
       "deprecated": true,
