@@ -130,10 +130,12 @@ public abstract class BodyFilterFunctions {
 					try {
 						ByteArrayHttpOutputMessage outputMessage = new ByteArrayHttpOutputMessage(headers);
 						((HttpMessageConverter<R>) messageConverter).write(convertedBody, contentType, outputMessage);
+						byte[] modifiedBody = outputMessage.getBytes();
+						headers.setContentLength(modifiedBody.length);
 						ServerRequest modified = ServerRequest.from(request)
 							.headers(httpHeaders -> httpHeaders.putAll(headers))
 							.build();
-						return wrapRequest(modified, outputMessage.getBytes());
+						return wrapRequest(modified, modifiedBody);
 					}
 					catch (IOException e) {
 						throw new UncheckedIOException(e);
