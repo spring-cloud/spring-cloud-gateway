@@ -16,6 +16,7 @@
 
 package org.springframework.cloud.gateway.handler;
 
+import java.util.UUID;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
@@ -27,6 +28,7 @@ import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.support.ServerWebExchangeUtils;
 import org.springframework.core.env.Environment;
+import org.springframework.http.server.reactive.observation.ServerRequestObservationContext;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.reactive.handler.AbstractHandlerMapping;
 import org.springframework.web.server.ServerWebExchange;
@@ -97,6 +99,14 @@ public class RoutePredicateHandlerMapping extends AbstractHandlerMapping {
 					}
 
 					exchange.getAttributes().put(GATEWAY_ROUTE_ATTR, r);
+					// Expose the matched route to the server observation so that
+					// http.server.requests / http.route do not collapse to UNKNOWN
+					// for every proxied request. Auto-generated (UUID) route ids are
+					// skipped to keep the tag value low-cardinality.
+					if (!isGeneratedRouteId(r.getId())) {
+						ServerRequestObservationContext.findCurrent(exchange.getAttributes())
+							.ifPresent(context -> context.setPathPattern(r.getId()));
+					}
 					return webHandler;
 				})
 				.switchIfEmpty(Mono.empty().then(Mono.fromRunnable(() -> {
@@ -167,6 +177,16 @@ public class RoutePredicateHandlerMapping extends AbstractHandlerMapping {
 	 */
 	@SuppressWarnings("UnusedParameters")
 	protected void validateRoute(Route route, ServerWebExchange exchange) {
+	}
+
+	private static boolean isGeneratedRouteId(String routeId) {
+		try {
+			UUID.fromString(routeId);
+			return true;
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
 	}
 
 	protected String getSimpleName() {
