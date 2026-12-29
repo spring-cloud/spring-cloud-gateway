@@ -40,6 +40,7 @@ import reactor.util.retry.Retry;
 import reactor.util.retry.RetryBackoffSpec;
 import reactor.util.retry.RetrySpec;
 
+import org.springframework.cloud.gateway.filter.CacheRequestBodyGatewayFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.support.HasRouteId;
@@ -81,7 +82,6 @@ public class RetryGatewayFilterFactory extends AbstractGatewayFilterFactory<Retr
 	@Override
 	public GatewayFilter apply(RetryConfig retryConfig) {
 		retryConfig.validate();
-		enableBodyCaching(retryConfig.getRouteId());
 
 		boolean hasStatusCodeRepeat = !retryConfig.getStatuses().isEmpty() || !retryConfig.getSeries().isEmpty();
 		boolean hasExceptionRetry = !retryConfig.getExceptions().isEmpty();
@@ -108,8 +108,9 @@ public class RetryGatewayFilterFactory extends AbstractGatewayFilterFactory<Retr
 
 			return Mono.fromDirect(publisher);
 		};
+		enableBodyCaching(retryConfig.getRouteId());
 
-		return new GatewayFilter() {
+		return new CacheRequestBodyGatewayFilter() {
 			@Override
 			public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
 				return gatewayFilter.filter(exchange, chain);
